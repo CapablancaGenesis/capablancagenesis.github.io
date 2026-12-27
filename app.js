@@ -63,8 +63,7 @@
       <h2>${nueva ? 'Pedir acceso' : 'Entrar'}</h2>
       <p class="muted">${nueva ? 'Este sitio es solo para la familia. Miguel revisa cada petición antes de abrir la puerta. ' + LIMITE : 'Sitio privado de la familia Capablanca.'}</p>
       ${nueva ? `<fieldset><legend>${PREGUNTA}</legend><p class="muted">${VEN}</p>${OPCION.map(o => `<label class="op"><input type="radio" name="ve" value="${o[0]}" required><span><b>${o[1]}</b><span>${o[2]}</span></span></label>`).join('')}</fieldset>
-      <label for="nombre">Tu nombre y apellidos</label><input id="nombre" required minlength="5" maxlength="120" autocomplete="name">
-      <label for="par">¿Quiénes son tus padres?</label><input id="par" maxlength="1000" required placeholder="Para saber quién eres en el árbol">` : ''}
+      <label for="nombre">Tu nombre y tus dos apellidos</label><input id="nombre" required minlength="5" maxlength="120" autocomplete="name">` : ''}
       <label for="correo">Correo</label><input id="correo" type="email" required autocomplete="email">
       <label for="clave">Contraseña</label><input id="clave" type="password" required minlength="8" autocomplete="${nueva ? 'new-password' : 'current-password'}">
       <button class="si">${nueva ? 'Pedir acceso' : 'Entrar'}</button>
@@ -79,7 +78,7 @@
       const c = { email: $('#correo').value.trim(), password: $('#clave').value };
       let sesion;
       const ok = await haz($('button.si'), $('.aviso'), async () => {
-        if (nueva) c.options = { data: { nombre: $('#nombre').value.trim(), parentesco: $('#par').value.trim(), permiso: $('[name=ve]:checked').value } };
+        if (nueva) c.options = { data: { nombre: $('#nombre').value.trim(), permiso: $('[name=ve]:checked').value } };
         sesion = (await pide(nueva ? db.auth.signUp(c) : db.auth.signInWithPassword(c))).session;
         return sesion ? '' : 'Te hemos enviado un correo. Ábrelo para confirmar tu cuenta y vuelve aquí.';
       });
