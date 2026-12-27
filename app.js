@@ -7,6 +7,8 @@
   const vista = new URLSearchParams(location.search).get('v');
   let yo = null;
 
+  const LIMITE = 'Esta web se dedica al apellido Capablanca. Se añaden quienes lo llevan, sus cónyuges y sus hijos. Las demás familias emparentadas no se amplían aquí.';
+
   const CAMPO = {
     nombre: 'Corregir el nombre', nace: 'Corregir el nacimiento', muere: 'Corregir la muerte',
     oficio: 'Decir a qué se dedicó', conyuge: 'Añadir a su cónyuge', hijo: 'Añadir a un hijo o una hija',
@@ -40,7 +42,7 @@
   function puerta(nueva) {
     app.innerHTML = `<div class="puerta"><h1>Capablanca</h1><form class="hoja">
       <h2>${nueva ? 'Pedir acceso' : 'Entrar'}</h2>
-      <p class="muted">${nueva ? 'Este sitio es solo para la familia. Miguel revisa cada petición antes de abrir la puerta.' : 'Sitio privado de la familia Capablanca.'}</p>
+      <p class="muted">${nueva ? 'Este sitio es solo para la familia. Miguel revisa cada petición antes de abrir la puerta. ' + LIMITE : 'Sitio privado de la familia Capablanca.'}</p>
       ${nueva ? `<label for="nombre">Tu nombre y apellidos</label><input id="nombre" required minlength="5" maxlength="120" autocomplete="name">
       <label for="par">¿Quiénes son tus padres?</label><input id="par" maxlength="1000" required placeholder="Para saber quién eres en el árbol">` : ''}
       <label for="correo">Correo</label><input id="correo" type="email" required autocomplete="email">
@@ -111,6 +113,7 @@
         ${p.campo === 'hijo' ? `<p>${p.dato.vive ? 'Es quien lo propone y da permiso para salir con su nombre.' : 'Dice que ha fallecido.'}</p>` : ''}
         ${p.campo === 'ficha' ? `<p>${p.dato.ancla ? 'Al aprobar, aparecerá en su sitio del árbol. Quien viva y no haya dado permiso saldrá sin nombre.' : 'Todavía no se une a nadie del árbol: al aprobar, queda anotado, pero hay que buscarle el sitio.'}</p>` : ''}
         ${comun(p) || !arbol.length ? '' : `<p>${['nombre', 'nace', 'muere'].includes(p.campo) ? 'Es una persona que no sale en el árbol común: el cambio solo lo verá su familia.' : 'Es una persona que no sale en el árbol común: al aprobar queda anotado aquí, para que lo pases a tu árbol.'}</p>`}
+        ${['hijo', 'conyuge'].includes(p.campo) && I.has(p.ref) && !llano(I.get(p.ref).nombre).includes('capablanca') ? '<p class="mal">Ojo: amplía una rama que ya no lleva el apellido Capablanca.</p>' : ''}
         <p><b>Cómo lo sabe:</b> ${E(p.fuente || 'no lo dice')}</p>
         ${p.archivos.map((a, i) => `<button class="liso" data-a="${E(a)}">Ver el archivo ${i + 1}</button> `).join('')}
         <label>Respuesta para quien lo propone, si quieres<input data-r maxlength="2000"></label>
@@ -216,7 +219,7 @@
           }
         }
       },
-      formulario: () => `<div id="notas"></div><details class="grupo prop" id="prop"><summary>Corregir o añadir datos</summary><p>Cualquiera de la familia puede proponer un cambio. Miguel lo revisa antes de que aparezca en el sitio.</p><form id="p-f"></form></details>`,
+      formulario: () => `<div id="notas"></div><details class="grupo prop" id="prop"><summary>Corregir o añadir datos</summary><p>Cualquiera de la familia puede proponer un cambio. Miguel lo revisa antes de que aparezca en el sitio.</p><p>${LIMITE}</p><form id="p-f"></form></details>`,
       propone(de, id) {
         const doc = id.startsWith('doc '), q = s => document.querySelector(s);
         const notas = cambios.filter(c => c.ref === id && c.campo === 'nota');
