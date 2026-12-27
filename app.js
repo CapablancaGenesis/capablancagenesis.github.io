@@ -123,6 +123,7 @@
 
   /* ---- Página de Miguel y propuestas de cada uno ---- */
   const barra = () => previa ? `<div class="arriba"><a href="?v=como&como=${E(como)}">Volver al sitio</a></div>${franja()}` : `<div class="arriba">${yo.admin ? `<b>Vista:</b>${vista === 'revisar' ? '<span aria-current="page">Administrar</span>' : '<a href="?v=revisar">Administrar</a>'}<a href="./">La mía, como usuario</a><a href="?v=revisar#otro">La de otro</a>` : '<a href="./">Volver al sitio</a>'}<button class="liso" id="sal">Salir</button></div>`;
+  const hora = t => `${fecha(t)} a las ${new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
   const fecha = t => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
   const DATO = { v: 'Dato', n: 'Nombre y apellidos', b: 'Nacimiento', d: 'Muerte', texto: 'Lo que ha escrito' };
   const ESTADO = { pendiente: 'Pendiente de revisar', aprobada: 'Aprobada', rechazada: 'No aprobada' };
@@ -150,7 +151,7 @@
     const quien = id => gente.find(m => m.id === id)?.nombre || 'Alguien que ya no está';
     const piden = gente.filter(m => m.estado === 'pendiente'), pend = todas.filter(p => p.estado === 'pendiente').reverse();
     const hechas = todas.filter(p => p.estado !== 'pendiente');
-    const persona = (m, b) => `<div class="caso" data-m="${m.id}"><h3>${E(m.nombre)}</h3><p>${m.parentesco ? `Sus padres: ${E(m.parentesco)}` : ''}</p><p class="muted">${E(m.correo)}. ${fecha(m.creado)}</p>
+    const persona = (m, b) => `<div class="caso" data-m="${m.id}"><h3>${E(m.nombre)}</h3><p>${m.parentesco ? `Sus padres: ${E(m.parentesco)}` : ''}</p><p class="muted">${E(m.correo)}. Pidió entrar el ${hora(m.creado)}.${m.estado === 'aprobado' && m.id !== yo.id && 'aprobado' in m ? m.aprobado ? ` Aprobado el ${hora(m.aprobado)}.` : ' La hora en que se aprobó no quedó guardada.' : ''}</p>
       ${m.estado === 'rechazado' || !arbol.length ? '' : `<label>Quién es en el árbol${!m.persona && parecido(m) ? ' (propuesta: compruébalo)' : ''}<input data-q list="arbol" placeholder="Escribe su nombre y elige" value="${E(m.persona || parecido(m) ? rotulo(I.get(m.persona || parecido(m)) || { nombre: '' }) : '')}"></label>`}<div class="botones">${b}</div><p class="aviso" role="status"></p></div>`;
     const comun = c => /^doc /.test(c.ref) || c.campo === 'ficha' || I.get(c.ref)?.vive === false;
     app.innerHTML = `<div class="panel">${barra()}<datalist id="arbol">${arbol.map(p => `<option value="${E(rotulo(p))}">`).join('')}</datalist><h1>Administrar</h1><p class="muted">Esta página solo la ves tú.</p>
@@ -347,8 +348,20 @@
         // Un nieto puede haberse aprobado antes que su padre: se repasan mientras se vaya encontrando sitio.
         for (let q = cambios.filter(c => c.campo === 'hijo'), n = -1; q.length && q.length !== n;) { n = q.length; q = q.filter(c => !pon(c)); }
         for (const p of mias) if (p.estado === 'pendiente') pon(p, true);
-        for (const { id, ref, campo, dato } of cambios) {
-          const r = I.get(campo === 'ficha' ? dato.ancla : ref); if (!r) continue;
+        // Lo que no es de Miguel se marca (r.ap): qué dato es, quién lo aporta y qué ponía Miguel. Una nota no cambia ningún dato y ya va firmada.
+        const suyo = new Map();
+        const apunta = (r, c, antes) => {
+          if (!suyo.has(r)) suyo.set(r, {});
+          const s = suyo.get(r), k = c.campo, suma = k === 'conyuge' || k === 'hijo'; if (!suma && !(k in s)) s[k] = antes;
+          if (!suma) r.ap = (r.ap || []).filter(a => a.campo !== k);
+          if (c.propio === false) (r.ap ||= []).push({ campo: k, v: c.dato.v || '', antes: s[k] || '', de: c.autor || 'un miembro de la familia', el: c.cuando ? fecha(c.cuando) : '' });
+          else if (!suma) s[k] = c.dato.v;
+          if (!r.ap?.length) delete r.ap;
+        };
+        for (const c of cambios) {
+          const { id, ref, campo, dato } = c, r = I.get(campo === 'ficha' ? dato.ancla : ref); if (!r) continue;
+          if (campo === 'hijo') { const h = I.get('P' + id); if (h?.i === 'P' + id) apunta(h, c); }
+          else if (campo !== 'nota' && campo !== 'ficha') apunta(r, c, { nombre: r.n, nace: r.b, muere: r.d, oficio: r.o }[campo]);
           if (campo === 'nombre') r.n = dato.v;
           if (campo === 'nace') r.b = dato.v;
           if (campo === 'muere') r.d = dato.v;
@@ -422,7 +435,7 @@
         q('#notas').innerHTML = notas.length ? `<h2>Lo que cuenta la familia</h2>${notas.map(n => `<blockquote><p>${E(n.dato.v)}</p><p class="muted">${E(n.autor)}</p></blockquote>`).join('')}` : '';
         const f = q('#p-f'), op = doc ? ['nota'] : ['nace', 'muere', 'nombre', 'oficio', 'conyuge', 'hijo', 'nota'];
         f.innerHTML = `${doc ? '<input type="hidden" id="p-que" value="nota">' : `<label for="p-que">Qué quieres hacer</label><select id="p-que">${op.map(k => `<option value="${k}">${CAMPO[k]}</option>`).join('')}</select>`}<div id="p-c"></div>
-          <label for="p-fue">Cómo lo sabes</label><input id="p-fue" maxlength="2000" placeholder="Una partida, una carta, lo contaba mi abuela">
+          <label for="p-fue">Cómo lo sabes</label><input id="p-fue" maxlength="2000" placeholder="Una partida, una carta, lo contaba mi abuela">${yo.admin ? '' : '<p class="muted">Si Miguel lo aprueba, la familia verá que lo has aportado tú.</p>'}
           <label for="p-arc">Fotos o documentos, si tienes</label><input id="p-arc" type="file" multiple accept="image/jpeg,image/png,image/heic,image/webp,application/pdf">
           <p style="margin-top:16px"><button class="bt">Enviar para revisar</button></p><p class="muted" id="p-est" role="status"></p>`;
         const campos = () => {
