@@ -170,7 +170,7 @@
       <form id="ver"><label for="cq">Persona del árbol</label><input id="cq" list="arbol" placeholder="Escribe su nombre y elige"><div class="botones"><button class="si">Ver como esta persona</button><button type="button" data-ir="nueva">Ver como alguien sin unir al árbol</button><button type="button" data-ir="puerta">Ver como quien no tiene cuenta</button></div><p class="aviso" role="status"></p></form>
       <h2>Miembros</h2>${gente.filter(m => m.estado === 'aprobado').map(m => persona(m, '<button data-u>Guardar quién es</button>' + (m.permiso ? '<button data-oculta>Dejar de mostrar su nombre</button>' : '') + (m.id === yo.id ? '' : `<button data-ir="${m.id}">Ver la web como ${E(m.nombre)}</button>` + '<button data-e="rechazado">Quitar el acceso</button>'))).join('')}
       ${gente.some(m => m.estado === 'rechazado') ? `<h2>Sin acceso</h2>${gente.filter(m => m.estado === 'rechazado').map(m => persona(m, '<button data-e="aprobado">Dejar entrar</button>')).join('')}` : ''}
-      <h2>Ya revisado</h2>${hechas.map(p => `<div class="caso" data-p="${p.id}"><h3>${E(p.sobre)}</h3><p class="muted">${CAMPO[p.campo]}. ${E(quien(p.autor))}. ${ESTADO[p.estado]}</p><p>${E(p.dato.v || p.dato.n || p.dato.texto)}</p><div class="botones"><button data-e="pendiente">Volver a revisarlo</button></div><p class="aviso" role="status"></p></div>`).join('') || '<p>Todavía nada.</p>'}
+      <h2>Ya revisado</h2>${hechas.map(p => `<div class="caso" data-p="${p.id}"><h3>${E(p.sobre)}</h3><p class="muted">${CAMPO[p.campo]}. ${E(quien(p.autor))}. ${ESTADO[p.estado]}</p><p>${E(p.dato.v || p.dato.n || p.dato.texto)}</p><div class="botones">${p.estado === 'aprobada' ? '<button data-e="rechazada">Quitarlo de la web</button>' : ''}<button data-e="pendiente">Volver a revisarlo</button></div><p class="aviso" role="status"></p></div>`).join('') || '<p>Todavía nada.</p>'}
       <h2>Textos del sitio</h2><p>Aquí se carga el archivo con el árbol, la historia y los documentos cuando hay una versión nueva.</p>
       <label for="arch">Archivo contenido.json</label><input type="file" id="arch" accept=".json"><p class="aviso" id="carga" role="status"></p></div>`;
     $('#sal').onclick = salir;
@@ -367,9 +367,9 @@
         const lista = document.getElementById('t-lista');
         const como = h => h.pend ? 'Pendiente de que Miguel lo apruebe. De momento solo lo ves tú.' : h.d ? '' : h.l ? 'La familia ve su nombre.' : `Solo ${h.f ? 'la' : 'lo'} ves tú.`;
         const fila = h => `<li><b>${E(h.n)}</b> <span class="y">${E([h.b, h.d].filter(Boolean).join(' – '))}</span><span class="es">${como(h)}</span>
-          <div class="ac" data-i="${E(h.i)}">${!h.pend && !h.d && !h.l ? `<button type="button" data-h="ver">Que la familia ${h.f ? 'la' : 'lo'} vea</button>` : ''}<button type="button" data-h="mas">Añadir un hijo ${h.f ? 'de ella' : 'de él'}</button>${h.pid && (yo.admin || hijos) ? `<button type="button" data-h="quita">${/^P\d/.test(h.i) ? 'Quitar' : 'Volver a ocultar'}</button>` : ''}</div>${rama(h)}</li>`;
+          <div class="ac" data-i="${E(h.i)}">${!h.pend && !h.d && !h.l ? `<button type="button" data-h="ver">Que la familia ${h.f ? 'la' : 'lo'} vea</button>` : ''}<button type="button" data-h="mas">Añadir un hijo ${h.f ? 'de ella' : 'de él'}</button>${h.pid && yo.admin ? `<button type="button" data-h="quita">${/^P\d/.test(h.i) ? 'Quitar' : 'Volver a ocultar'}</button>` : ''}</div>${rama(h)}</li>`;
         const rama = r => r.c?.length ? `<ul>${r.c.map(h => h.x ? `<li><span class="es">Familiar sin nombrar</span>${rama(h)}</li>` : fila(h)).join('')}</ul>` : '';
-        document.getElementById('t-aviso').hidden = yo.permiso;
+        document.getElementById('t-aviso').hidden = yo.permiso; document.getElementById('t-pide').hidden = yo.admin;
         lista.innerHTML = `${rama(mio) || '<p>Todavía no hay ninguno.</p>'}<div class="ac" data-i="${E(mio.i)}"><button type="button" class="perm" data-h="mas">Añadir un hijo o una hija</button></div>`;
         const permiso = 'Tengo su permiso para que la familia vea su nombre. Si es menor de edad, el de sus padres.';
         const guarda = async (f, p) => {
@@ -391,8 +391,7 @@
             if (previa) return;
             b.disabled = true;
             try {
-              if (yo.admin) await pide(db.from('propuestas').update({ estado: 'rechazada', revisado: new Date().toISOString() }).eq('id', h.pid).select('id'));
-              else await pide(db.rpc('retirar', { propuesta: h.pid }));
+              await pide(db.from('propuestas').update({ estado: 'rechazada', revisado: new Date().toISOString() }).eq('id', h.pid).select('id'));
               location.hash = 'tuyos'; location.reload();
             } catch (x) { console.error(x); b.disabled = false; b.textContent = 'No se ha podido quitar'; }
             return;
