@@ -231,6 +231,7 @@
   function capa(C, cambios, familia, permisos) {
     const envia = p => pide(db.from('propuestas').insert(p));
     const nodos = r => [r, ...(r.c || []).flatMap(nodos)];
+    let mio;
     return {
       familia, nombre: yo.nombre,
       lee: async f => JSON.parse(C[f]),
@@ -246,6 +247,28 @@
         };
         const cuelga = (r, h, vive) => { (r.c ||= []).push(h); if (vive && r.v) r.v--; I.set(h.i, h); return h; };
         permisos.forEach(une);
+        // Quien entra se ve siempre a sí mismo y a los suyos en su sitio, aunque los demás todavía no los vean.
+        const casa = familia.filter(f => f.nombre), via = new Map(casa.map(f => [f.via, f])), ano = t => (/\d{4}/.exec(t || '') || [''])[0];
+        const pone = (r, f) => {
+          const otro = via.get(f.via + (r.f ? 'P' : 'M'));
+          return { i: f.id, n: f.nombre, b: ano(f.nace), d: ano(f.muere), f: f.mujer ? 1 : 0, m: otro?.nombre, solo: 1, yo: f.via ? 0 : 1 };
+        };
+        const base = familia.filter(f => f.via && I.has(f.id)).sort((a, b) => a.via.length - b.via.length)[0];
+        if (base && casa.length) {
+          let r = I.get(base.id);
+          for (let k = base.via.length - 1; k >= 0; k--) {
+            const v = base.via.slice(0, k), f = via.get(v), id = familia.find(x => x.via === v).id, ya = I.get(id);
+            if (!ya) {
+              const de = (r.c ||= []); r = cuelga(r, f ? pone(r, f) : { i: id, x: 1, c: [] }, true);
+              // Entre sus hermanos, en su lugar por fecha de nacimiento.
+              const j = r.b ? de.findIndex(h => h !== r && +ano(h.b) > +r.b) : -1;
+              if (j >= 0) de.splice(j, 0, de.pop());
+            }
+            else { if (ya.x && f) { Object.assign(ya, pone(r, f)); delete ya.x; } r = ya; }
+          }
+        }
+        mio = familia.length && I.get(familia[0].id);
+        if (mio) Object.assign(mio, { yo: 1, solo: yo.permiso ? 0 : 1, b: mio.b || ano(familia[0].nace), m: mio.m || via.get(base?.via.endsWith('M') ? 'P' : 'M')?.nombre });
         for (const { id, ref, campo, dato } of cambios) {
           const r = I.get(campo === 'ficha' ? dato.ancla : ref); if (!r) continue;
           if (campo === 'nombre') r.n = dato.v;
@@ -253,7 +276,7 @@
           if (campo === 'muere') r.d = dato.v;
           if (campo === 'oficio') r.o = dato.v;
           if (campo === 'conyuge') (r.u ||= []).push(dato.v);
-          if (campo === 'hijo') cuelga(r, { i: 'P' + id, n: dato.n, b: dato.b || '', d: dato.d || '', f: dato.f ? 1 : 0 }, dato.vive);
+          if (campo === 'hijo' && !(r.c || []).some(h => h.n === dato.n)) cuelga(r, { i: 'P' + id, n: dato.n, b: dato.b || '', d: dato.d || '', f: dato.f ? 1 : 0 }, dato.vive);
           if (campo === 'ficha') {
             let p = r;
             dato.medio.forEach((m, k) => p = cuelga(p, m.vive ? { i: `P${id}-${k}`, x: 1, c: [] } : { i: `P${id}-${k}`, n: m.n, b: '', d: '', f: m.f }, m.vive));
@@ -302,14 +325,14 @@
       // Permiso para salir con nombre en el árbol que ven todos: se guarda al marcarlo y se puede quitar.
       portada() {
         const q = i => document.getElementById(i), si = q('acepto'), est = q('fest');
-        q('fdice').innerHTML = '<p>A tus padres y abuelos que viven solo los ves tú, porque son tu familia. En el árbol común, quien vive sale sin nombre mientras no lo permita.</p>';
+        q('fdice').innerHTML = '<p>A tus padres y abuelos que viven solo los ves tú, porque son tu familia. En el árbol común, quien vive sale sin nombre mientras no lo permita. Tú te ves siempre en tu sitio, pero los demás solo te ven si marcas la casilla.</p>';
         q('envia').hidden = q('copia').hidden = true; est.textContent = '';
         si.nextElementSibling.textContent = 'Que los demás miembros vean mi nombre en el árbol. Puedo quitarlo cuando quiera.';
         si.checked = yo.permiso;
         si.onchange = async () => {
           if (previa) { est.textContent = 'Vista previa: el permiso solo lo da cada uno. No se ha cambiado nada.'; si.checked = yo.permiso; return; }
           si.disabled = true; est.textContent = 'Guardando…';
-          try { await pide(db.rpc('dar_permiso', { si: si.checked })); est.textContent = si.checked ? 'Guardado. Los demás ya te ven en el árbol.' : 'Guardado. Los demás ya no ven tu nombre.'; }
+          try { await pide(db.rpc('dar_permiso', { si: si.checked })); yo.permiso = si.checked; if (mio) mio.solo = si.checked ? 0 : 1; est.textContent = si.checked ? 'Guardado. Los demás ya te ven en el árbol.' : 'Guardado. Los demás ya no ven tu nombre.'; }
           catch (x) { console.error(x); si.checked = !si.checked; est.textContent = 'No se ha podido guardar. Vuelve a intentarlo.'; }
           si.disabled = false;
         };
