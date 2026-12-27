@@ -42,7 +42,7 @@
       <h2>${nueva ? 'Pedir acceso' : 'Entrar'}</h2>
       <p class="muted">${nueva ? 'Este sitio es solo para la familia. Miguel revisa cada petición antes de abrir la puerta.' : 'Sitio privado de la familia Capablanca.'}</p>
       ${nueva ? `<label for="nombre">Tu nombre y apellidos</label><input id="nombre" required minlength="5" maxlength="120" autocomplete="name">
-      <label for="par">¿De qué Capablanca vienes?</label><textarea id="par" rows="3" maxlength="1000" required placeholder="Tus padres y tus abuelos"></textarea>` : ''}
+      <label for="par">¿Quiénes son tus padres?</label><input id="par" maxlength="1000" required placeholder="Para saber quién eres en el árbol">` : ''}
       <label for="correo">Correo</label><input id="correo" type="email" required autocomplete="email">
       <label for="clave">Contraseña</label><input id="clave" type="password" required minlength="8" autocomplete="${nueva ? 'new-password' : 'current-password'}">
       <button class="si">${nueva ? 'Pedir acceso' : 'Entrar'}</button>
@@ -87,26 +87,35 @@
   }
 
   async function revisar() {
-    const [gente, todas] = await Promise.all([
+    const [gente, todas, arbol] = await Promise.all([
       pide(db.from('miembros').select('*').order('creado')),
-      pide(db.from('propuestas').select('*').order('id', { ascending: false }).limit(500))
+      pide(db.from('propuestas').select('*').order('id', { ascending: false }).limit(500)),
+      pide(db.from('personas').select('*').order('nombre'))
     ]);
+    // «Nombre (años), de padre y madre»: así se distinguen los que se llaman igual.
+    const I = new Map(arbol.map(p => [p.id, p])), llano = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter(w => w && !/^(de|del|la|las|los|y)$/.test(w));
+    const rotulo = p => `${p.nombre}${p.nace || p.muere ? ` (${[p.nace, p.muere].filter(Boolean).join(' – ')})` : ''}${p.padre || p.madre ? `, de ${[p.padre, p.madre].map(k => I.get(k)?.nombre).filter(Boolean).join(' y ')}` : ''}`;
+    const porRotulo = new Map(arbol.map(p => [rotulo(p), p.id]));
+    const parecido = m => { const w = llano(m.nombre), r = arbol.filter(p => { const q = llano(p.nombre); return w.length > 1 && w.every(x => q.includes(x)); }); return r.length === 1 ? r[0].id : null; };
     const quien = id => gente.find(m => m.id === id)?.nombre || 'Alguien que ya no está';
     const piden = gente.filter(m => m.estado === 'pendiente'), pend = todas.filter(p => p.estado === 'pendiente').reverse();
     const hechas = todas.filter(p => p.estado !== 'pendiente');
-    const persona = (m, b) => `<div class="caso" data-m="${m.id}"><h3>${E(m.nombre)}</h3><p>${E(m.parentesco)}</p><p class="muted">${E(m.correo)}. ${fecha(m.creado)}</p><div class="botones">${b}</div><p class="aviso" role="status"></p></div>`;
-    app.innerHTML = `<div class="panel">${barra()}<h1>Revisar</h1>
+    const persona = (m, b) => `<div class="caso" data-m="${m.id}"><h3>${E(m.nombre)}</h3><p>${m.parentesco ? `Sus padres: ${E(m.parentesco)}` : ''}</p><p class="muted">${E(m.correo)}. ${fecha(m.creado)}</p>
+      ${m.estado === 'rechazado' || !arbol.length ? '' : `<label>Quién es en el árbol${!m.persona && parecido(m) ? ' (propuesta: compruébalo)' : ''}<input data-q list="arbol" placeholder="Escribe su nombre y elige" value="${E(m.persona || parecido(m) ? rotulo(I.get(m.persona || parecido(m)) || { nombre: '' }) : '')}"></label>`}<div class="botones">${b}</div><p class="aviso" role="status"></p></div>`;
+    const comun = c => /^doc /.test(c.ref) || c.campo === 'ficha' || I.get(c.ref)?.vive === false;
+    app.innerHTML = `<div class="panel">${barra()}<datalist id="arbol">${arbol.map(p => `<option value="${E(rotulo(p))}">`).join('')}</datalist><h1>Revisar</h1>
       <h2>Quieren entrar (${piden.length})</h2>${piden.map(m => persona(m, '<button class="si" data-e="aprobado">Dejar entrar</button><button data-e="rechazado">No dejar entrar</button>')).join('') || '<p>Nadie está esperando.</p>'}
       <h2>Cambios propuestos (${pend.length})</h2>${pend.map(p => `<div class="caso" data-p="${p.id}"><h3>${E(p.sobre)}</h3>
         <p class="muted">${CAMPO[p.campo]}. Lo propone ${E(quien(p.autor))}, ${fecha(p.creado)}</p>
         ${visibles(p.dato).map(k => `<label>${DATO[k]}<${k === 'texto' || p.campo === 'nota' ? 'textarea rows="5"' : 'input'} data-k="${k}"${k === 'texto' || p.campo === 'nota' ? `>${E(p.dato[k])}</textarea>` : ` value="${E(p.dato[k])}">`}</label>`).join('')}
         ${p.campo === 'hijo' ? `<p>${p.dato.vive ? 'Es quien lo propone y da permiso para salir con su nombre.' : 'Dice que ha fallecido.'}</p>` : ''}
         ${p.campo === 'ficha' ? `<p>${p.dato.ancla ? 'Al aprobar, aparecerá en su sitio del árbol. Quien viva y no haya dado permiso saldrá sin nombre.' : 'Todavía no se une a nadie del árbol: al aprobar, queda anotado, pero hay que buscarle el sitio.'}</p>` : ''}
+        ${comun(p) || !arbol.length ? '' : `<p>${['nombre', 'nace', 'muere'].includes(p.campo) ? 'Es una persona que no sale en el árbol común: el cambio solo lo verá su familia.' : 'Es una persona que no sale en el árbol común: al aprobar queda anotado aquí, para que lo pases a tu árbol.'}</p>`}
         <p><b>Cómo lo sabe:</b> ${E(p.fuente || 'no lo dice')}</p>
         ${p.archivos.map((a, i) => `<button class="liso" data-a="${E(a)}">Ver el archivo ${i + 1}</button> `).join('')}
         <label>Respuesta para quien lo propone, si quieres<input data-r maxlength="2000"></label>
         <div class="botones"><button class="si" data-e="aprobada">Aprobar</button><button data-e="rechazada">No aprobar</button></div><p class="aviso" role="status"></p></div>`).join('') || '<p>No hay nada pendiente.</p>'}
-      <h2>Miembros</h2>${gente.filter(m => m.estado === 'aprobado').map(m => persona(m, m.id === yo.id ? 'Eres tú' : '<button data-e="rechazado">Quitar el acceso</button>')).join('')}
+      <h2>Miembros</h2>${gente.filter(m => m.estado === 'aprobado').map(m => persona(m, '<button data-u>Guardar quién es</button>' + (m.id === yo.id ? '' : '<button data-e="rechazado">Quitar el acceso</button>'))).join('')}
       ${gente.some(m => m.estado === 'rechazado') ? `<h2>Sin acceso</h2>${gente.filter(m => m.estado === 'rechazado').map(m => persona(m, '<button data-e="aprobado">Dejar entrar</button>')).join('')}` : ''}
       <h2>Ya revisado</h2>${hechas.map(p => `<div class="caso" data-p="${p.id}"><h3>${E(p.sobre)}</h3><p class="muted">${CAMPO[p.campo]}. ${E(quien(p.autor))}. ${ESTADO[p.estado]}</p><p>${E(p.dato.v || p.dato.n || p.dato.texto)}</p><div class="botones"><button data-e="pendiente">Volver a revisarlo</button></div><p class="aviso" role="status"></p></div>`).join('') || '<p>Todavía nada.</p>'}
       <h2>Textos del sitio</h2><p>Aquí se carga el archivo con el árbol, la historia y los documentos cuando hay una versión nueva.</p>
@@ -121,7 +130,14 @@
         if (!ok) v?.close();
         return;
       }
-      const estado = b.dataset.e; if (!estado) return;
+      const estado = b.dataset.e, q = $('[data-q]', caso); if (!estado && !('u' in b.dataset)) return;
+      // Se guarda quién es antes de abrirle la puerta, para que al entrar ya vea a los suyos.
+      if (q && estado !== 'rechazado') {
+        const t = q.value.trim(), quien = porRotulo.get(t) || null;
+        if (t && !quien) { aviso.className = 'aviso mal'; aviso.textContent = 'Elige a la persona en la lista que sale al escribir, o deja la casilla vacía.'; return; }
+        if (!await haz(b, aviso, async () => { await pide(db.rpc('enlazar', { miembro: caso.dataset.m, quien })); return 'Guardado.'; })) return;
+        if (!estado) return;
+      }
       const ok = await haz(b, aviso, async () => {
         let filas;
         if (caso.dataset.m) filas = await pide(db.from('miembros').update({ estado }).eq('id', caso.dataset.m).select('id'));
@@ -135,43 +151,56 @@
       if (ok) { const y = scrollY; await revisar(); scrollTo(0, y); }
     };
     $('#arch').onchange = e => haz(e.target, $('#carga'), async () => {
-      const c = JSON.parse(await e.target.files[0].text());
-      if (!c.sitio || !c['arbol.json']) throw Error('archivo equivocado');
+      const d = JSON.parse(await e.target.files[0].text());
+      if (!d.contenido?.sitio || !d.personas?.length) throw Error('archivo equivocado');
+      const c = d.contenido;
+      await pide(db.rpc('cargar_personas', { lista: d.personas }));
       // La página va la última: si algo falla antes, el sitio sigue como estaba.
       for (const clave of Object.keys(c).sort((x, y) => (x === 'sitio') - (y === 'sitio'))) {
         const dato = { texto: c[clave], cambiado: new Date().toISOString() };
         const hay = await pide(db.from('contenido').update(dato).eq('clave', clave).select('clave'));
         if (!hay.length) await pide(db.from('contenido').insert({ clave, ...dato }));
       }
+      setTimeout(revisar, 1500);
       return 'Cargado. Ya se ve en el sitio.';
     });
   }
 
   /* ---- El sitio privado: se descarga después de entrar y sustituye a esta página ---- */
   async function sitio() {
-    const [filas, cambios, pend] = await Promise.all([
+    const [filas, cambios, familia, permisos, pend] = await Promise.all([
       pide(db.from('contenido').select('clave,texto')), pide(db.rpc('cambios')),
+      pide(db.rpc('mi_familia')), pide(db.rpc('con_permiso')),
       yo.admin ? Promise.all([
         pide(db.from('miembros').select('id').eq('estado', 'pendiente')), pide(db.from('propuestas').select('id').eq('estado', 'pendiente'))
       ]).then(a => a[0].length + a[1].length) : 0
     ]);
     const C = Object.fromEntries(filas.map(f => [f.clave, f.texto]));
     if (!C.sitio) { if (yo.admin) return revisar(); app.innerHTML = '<p class="espera">El sitio todavía se está preparando.</p>'; return; }
-    window.CAPA = capa(C, cambios);
+    window.CAPA = capa(C, cambios, familia, permisos);
     const nav = (yo.admin ? `<a href="?v=revisar">Revisar${pend ? ` (${pend})` : ''}</a>` : '') + '<a href="?v=mias">Mis propuestas</a><a href="?v=salir">Salir</a></nav>';
     const html = C.sitio.replace('<script src="datos/mapa.js"></script>', () => `<script>${C['mapa.js']}</script>`).replace('</nav>', () => nav);
     document.open(); document.write(html); document.close();
   }
 
-  function capa(C, cambios) {
+  function capa(C, cambios, familia, permisos) {
     const envia = p => pide(db.from('propuestas').insert(p));
     const nodos = r => [r, ...(r.c || []).flatMap(nodos)];
     return {
+      familia, nombre: yo.nombre,
       lee: async f => JSON.parse(C[f]),
       // Lo aprobado se aplica sobre el árbol cada vez que se abre: retirarlo lo deshace.
       aplica(arbol) {
         const I = new Map(nodos(arbol).map(r => [r.i, r]));
+        // Quien ha dado permiso cuelga de su antepasado más cercano; los de en medio que no lo han dado van sin nombre.
+        const une = p => {
+          const c = p.camino || [], a = c.find(x => I.has(x.i)); if (!a || I.has(p.id)) return;
+          let r = I.get(a.i);
+          for (let k = a.via.length - 1; k > 0; k--) r = cuelga(r, { i: c.find(x => x.via === a.via.slice(0, k)).i, x: 1, c: [] }, true);
+          cuelga(r, { i: p.id, n: p.nombre, b: '', d: '', f: p.mujer ? 1 : 0, l: 1 }, true);
+        };
         const cuelga = (r, h, vive) => { (r.c ||= []).push(h); if (vive && r.v) r.v--; I.set(h.i, h); return h; };
+        permisos.forEach(une);
         for (const { id, ref, campo, dato } of cambios) {
           const r = I.get(campo === 'ficha' ? dato.ancla : ref); if (!r) continue;
           if (campo === 'nombre') r.n = dato.v;
@@ -224,21 +253,18 @@
           b.disabled = false;
         };
       },
-      ficha(boton, copia, est, datos) {
-        copia.hidden = true;
-        est.textContent = 'Miguel la revisa antes de que aparezcas en el árbol.';
-        boton.onclick = async e => {
-          e.preventDefault(); if (boton.getAttribute('aria-disabled') === 'true') return;
-          const { st, u, texto } = datos();
-          // Une por el antepasado más cercano que esté en el árbol; entre él y quien escribe puede haber un padre o una madre.
-          const k = ['P', 'M', 'PP', 'PM', 'MP', 'MM'].find(x => st[x].i === u?.x.i), pm = k?.length === 2 ? k[0] : '';
-          const medio = pm ? [{ n: st[pm].t.trim(), f: pm === 'M' ? 1 : 0, vive: !!st[pm].v || !st[pm].t.trim() }] : [];
-          const n = st.yo.t.trim();
-          boton.setAttribute('aria-disabled', true); est.textContent = 'Enviando…';
-          try {
-            await envia({ ref: k ? u.x.i : 'nueva', sobre: n.slice(0, 300), campo: 'ficha', dato: { n, ancla: k ? u.x.i : '', medio, texto }, fuente: '' });
-            est.textContent = 'Enviada. Cuando Miguel la apruebe, aparecerás en el árbol.';
-          } catch (x) { console.error(x); est.textContent = 'No se ha podido enviar. Vuelve a intentarlo.'; boton.setAttribute('aria-disabled', false); }
+      // Permiso para salir con nombre en el árbol que ven todos: se guarda al marcarlo y se puede quitar.
+      portada() {
+        const q = i => document.getElementById(i), si = q('acepto'), est = q('fest');
+        q('fdice').innerHTML = '<p>A tus padres y abuelos que viven solo los ves tú, porque son tu familia. En el árbol común, quien vive sale sin nombre mientras no lo permita.</p>';
+        q('envia').hidden = q('copia').hidden = true; est.textContent = '';
+        si.nextElementSibling.textContent = 'Que los demás miembros vean mi nombre en el árbol. Puedo quitarlo cuando quiera.';
+        si.checked = yo.permiso;
+        si.onchange = async () => {
+          si.disabled = true; est.textContent = 'Guardando…';
+          try { await pide(db.rpc('dar_permiso', { si: si.checked })); est.textContent = si.checked ? 'Guardado. Los demás ya te ven en el árbol.' : 'Guardado. Los demás ya no ven tu nombre.'; }
+          catch (x) { console.error(x); si.checked = !si.checked; est.textContent = 'No se ha podido guardar. Vuelve a intentarlo.'; }
+          si.disabled = false;
         };
       }
     };
