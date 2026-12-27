@@ -31,3 +31,11 @@ button.liso{border:0;padding:8px 0;min-height:44px;text-decoration:underline;tex
 .caso p{margin:4px 0;overflow-wrap:anywhere;white-space:pre-line}
 .botones{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 @media(prefers-reduced-motion:no-preference){button{transition:background .15s}}
+fieldset{margin:18px 0 0;padding:0;border:0}
+legend{padding:0;font:400 21px/1.2 "Young Serif",Georgia,serif;margin-bottom:8px}
+.op{display:flex;gap:12px;align-items:start;width:100%;margin:10px 0 0;padding:14px 16px;border:1.5px solid var(--enlace);border-radius:12px;color:var(--ink);font-weight:400;text-align:left;cursor:pointer}
+button.op{display:block}
+.op b,.op span span,button.op span{display:block}
+.op b{color:var(--enlace)}
+.op input{width:22px;height:22px;min-height:0;flex:none;margin:2px 0 0}
+.op:has(:checked){background:var(--soft);box-shadow:inset 0 0 0 1.5px var(--enlace)}

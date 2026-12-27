@@ -40,12 +40,30 @@
   }
   const salir = async () => { await db.auth.signOut(); location.href = './'; };
 
+  /* ---- El permiso se pregunta antes que nada: al pedir la cuenta o, si ya la tenía, al entrar por primera vez ---- */
+  const PREGUNTA = '¿Quieres que la familia te vea en el árbol?';
+  const VEN = 'Solo entran los Capablanca que Miguel aprueba. Puedes cambiar de idea cuando quieras.';
+  const OPCION = [['si', 'Sí, que me vean', 'Tu nombre sale en tu sitio del árbol.'], ['no', 'Por ahora no', 'En tu lugar pone «Familiar sin nombrar». Tú sí te ves.']];
+  function decide() {
+    app.innerHTML = `<div class="puerta"><h1>Capablanca</h1><div class="hoja"><h2>${PREGUNTA}</h2><p class="muted">${VEN}</p>
+      ${OPCION.map(o => `<button class="op" data-o="${o[0]}"><b>${o[1]}</b><span>${o[2]}</span></button>`).join('')}<p class="aviso" role="status"></p></div></div>`;
+    app.querySelectorAll('.op').forEach(b => b.onclick = async () => {
+      if (await haz(b, $('.aviso'), () => guardaPermiso(b.dataset.o === 'si'))) await sitio();
+    });
+  }
+  // Lo contestado se apunta en la cuenta, para no volver a preguntarlo.
+  async function guardaPermiso(si) {
+    if (si) { await pide(db.rpc('dar_permiso', { si })); yo.permiso = true; }
+    await pide(db.auth.updateUser({ data: { permiso: 'contestado' } }));
+  }
+
   /* ---- Entrada ---- */
   function puerta(nueva) {
     app.innerHTML = `${franja()}<div class="puerta"><h1>Capablanca</h1><form class="hoja">
       <h2>${nueva ? 'Pedir acceso' : 'Entrar'}</h2>
       <p class="muted">${nueva ? 'Este sitio es solo para la familia. Miguel revisa cada petición antes de abrir la puerta. ' + LIMITE : 'Sitio privado de la familia Capablanca.'}</p>
-      ${nueva ? `<label for="nombre">Tu nombre y apellidos</label><input id="nombre" required minlength="5" maxlength="120" autocomplete="name">
+      ${nueva ? `<fieldset><legend>${PREGUNTA}</legend><p class="muted">${VEN}</p>${OPCION.map(o => `<label class="op"><input type="radio" name="ve" value="${o[0]}" required><span><b>${o[1]}</b><span>${o[2]}</span></span></label>`).join('')}</fieldset>
+      <label for="nombre">Tu nombre y apellidos</label><input id="nombre" required minlength="5" maxlength="120" autocomplete="name">
       <label for="par">¿Quiénes son tus padres?</label><input id="par" maxlength="1000" required placeholder="Para saber quién eres en el árbol">` : ''}
       <label for="correo">Correo</label><input id="correo" type="email" required autocomplete="email">
       <label for="clave">Contraseña</label><input id="clave" type="password" required minlength="8" autocomplete="${nueva ? 'new-password' : 'current-password'}">
@@ -61,7 +79,7 @@
       const c = { email: $('#correo').value.trim(), password: $('#clave').value };
       let sesion;
       const ok = await haz($('button.si'), $('.aviso'), async () => {
-        if (nueva) c.options = { data: { nombre: $('#nombre').value.trim(), parentesco: $('#par').value.trim() } };
+        if (nueva) c.options = { data: { nombre: $('#nombre').value.trim(), parentesco: $('#par').value.trim(), permiso: $('[name=ve]:checked').value } };
         sesion = (await pide(nueva ? db.auth.signUp(c) : db.auth.signInWithPassword(c))).session;
         return sesion ? '' : 'Te hemos enviado un correo. Ábrelo para confirmar tu cuenta y vuelve aquí.';
       });
@@ -349,8 +367,11 @@
       if (!yo) return salir();
       if (como && yo.admin) { await ponerse(); if (como === 'puerta') return puerta(false); }
       if (yo.estado !== 'aprobado') return espera();
+      const dicho = session.user.user_metadata?.permiso;
+      if (!previa && yo.persona && !yo.permiso && dicho === 'si') await guardaPermiso(true);
       if (vista === 'mias') return await mias();
       if (vista === 'revisar' && yo.admin) return await revisar();
+      if (!previa && yo.persona && !yo.permiso && !dicho) return decide();
       await sitio();
     } catch (e) {
       console.error(e);
