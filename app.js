@@ -24,7 +24,7 @@
     [/rate limit|too many/i, 'Demasiados intentos. Espera unos minutos.'],
     [/fetch|network/i, 'No hay conexión. Vuelve a intentarlo.']
   ];
-  const fallo = e => (FALLO.find(f => f[0].test(e.message)) || [0, 'No se ha podido hacer. Vuelve a intentarlo.'])[1];
+  const fallo = e => (FALLO.find(f => f[0].test(e.message)) || [0, `No se ha podido hacer. Vuelve a intentarlo. (${e.message})`])[1];
   const pide = async q => { const { data, error } = await q; if (error) throw error; return data; };
 
   // Desactiva el botón mientras trabaja y muestra el resultado o el error al lado.
@@ -137,7 +137,12 @@
     $('#arch').onchange = e => haz(e.target, $('#carga'), async () => {
       const c = JSON.parse(await e.target.files[0].text());
       if (!c.sitio || !c['arbol.json']) throw Error('archivo equivocado');
-      await pide(db.from('contenido').upsert(Object.entries(c).map(([clave, texto]) => ({ clave, texto, cambiado: new Date().toISOString() }))));
+      // La página va la última: si algo falla antes, el sitio sigue como estaba.
+      for (const clave of Object.keys(c).sort((x, y) => (x === 'sitio') - (y === 'sitio'))) {
+        const dato = { texto: c[clave], cambiado: new Date().toISOString() };
+        const hay = await pide(db.from('contenido').update(dato).eq('clave', clave).select('clave'));
+        if (!hay.length) await pide(db.from('contenido').insert({ clave, ...dato }));
+      }
       return 'Cargado. Ya se ve en el sitio.';
     });
   }
