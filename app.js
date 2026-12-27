@@ -9,7 +9,7 @@
   const como = url.get('como');
   let yo = null, previa = false;
 
-  const LIMITE = 'Esta web se dedica al apellido Capablanca. Se añaden quienes lo llevan, sus cónyuges y sus hijos. Las demás familias emparentadas no se amplían aquí.';
+  const LIMITE = 'Esta web se dedica al apellido Capablanca. Se añaden quienes lo llevan, sus cónyuges y sus hijos. Las familias de los cónyuges se pueden consultar, pero no se amplían aquí.';
 
   const CAMPO = {
     nombre: 'Corregir el nombre', nace: 'Corregir el nacimiento', muere: 'Corregir la muerte',
@@ -230,28 +230,29 @@
 
   /* ---- El sitio privado: se descarga después de entrar y sustituye a esta página ---- */
   async function sitio() {
-    let [filas, cambios, familia, permisos, pend] = await Promise.all([
+    let [filas, cambios, familia, permisos, pend, todas] = await Promise.all([
       pide(db.from('contenido').select('clave,texto')), pide(db.rpc('cambios')),
       pide(db.rpc('mi_familia')), pide(db.rpc('con_permiso')),
       yo.admin ? Promise.all([
         pide(db.from('miembros').select('id').eq('estado', 'pendiente')), pide(db.from('propuestas').select('id').eq('estado', 'pendiente'))
-      ]).then(a => a[0].length + a[1].length) : 0
+      ]).then(a => a[0].length + a[1].length) : 0,
+      yo.admin ? pide(db.from('personas').select('*')) : null   // solo Miguel ve a todos con su nombre
     ]);
     if (previa) familia = yo.persona ? familiaDe(yo.persona, await pide(db.from('personas').select('*')), cambios) : [];
     const C = Object.fromEntries(filas.map(f => [f.clave, f.texto]));
     if (!C.sitio) { if (yo.admin) return revisar(); app.innerHTML = '<p class="espera">El sitio todavía se está preparando.</p>'; return; }
-    window.CAPA = capa(C, cambios, familia, permisos);
+    window.CAPA = capa(C, cambios, familia, permisos, todas);
     const nav = previa ? `<a href="?v=mias&como=${E(como)}">Mis propuestas</a></nav>` : (yo.admin ? `<a href="?v=revisar">Administrar${pend ? ` (${pend})` : ''}</a>` : '') + '<a href="?v=mias">Mis propuestas</a><a href="?v=salir">Salir</a></nav>';
     const html = C.sitio.replace('<script src="datos/mapa.js"></script>', () => `<script>${C['mapa.js']}</script>`).replace('</nav>', () => nav).replace('</body>', () => (previa ? '<div style="height:70px"></div>' : '') + franja() + '</body>');
     document.open(); document.write(html); document.close();
   }
 
-  function capa(C, cambios, familia, permisos) {
+  function capa(C, cambios, familia, permisos, todas) {
     const envia = p => pide(db.from('propuestas').insert(p));
     const nodos = r => [r, ...(r.c || []).flatMap(nodos)];
     let mio;
     return {
-      familia, nombre: yo.nombre,
+      familia, todas, nombre: yo.nombre,
       lee: async f => JSON.parse(C[f]),
       // Lo aprobado se aplica sobre el árbol cada vez que se abre: retirarlo lo deshace.
       aplica(arbol) {
@@ -265,8 +266,23 @@
         };
         const cuelga = (r, h, vive) => { (r.c ||= []).push(h); if (vive && r.v) r.v--; I.set(h.i, h); return h; };
         permisos.forEach(une);
+        const ano = t => (/\d{4}/.exec(t || '') || [''])[0];
+        if (todas) {
+          const H = new Map(), P = new Map(todas.map(p => [p.id, p]));
+          for (const p of todas) for (const k of [p.padre, p.madre]) if (k) H.set(k, [...(H.get(k) || []), p]);
+          const baja = r => {
+            for (const p of H.get(r.i) || []) {
+              const ya = I.get(p.id), otro = P.get(p.padre === r.i ? p.madre : p.padre);
+              const d = { i: p.id, n: p.nombre, b: ano(p.nace), d: ano(p.muere), f: p.mujer ? 1 : 0, m: otro?.nombre, adm: 1 };
+              if (!ya) cuelga(r, d, p.vive); else if (ya.x) { Object.assign(ya, d); delete ya.x; }
+            }
+            r.c?.sort((a, b) => (+ano(a.b) || 9999) - (+ano(b.b) || 9999));
+            r.c?.forEach(baja);
+          };
+          baja(arbol);
+        }
         // Quien entra se ve siempre a sí mismo y a los suyos en su sitio, aunque los demás todavía no los vean.
-        const casa = familia.filter(f => f.nombre), via = new Map(casa.map(f => [f.via, f])), ano = t => (/\d{4}/.exec(t || '') || [''])[0];
+        const casa = familia.filter(f => f.nombre), via = new Map(casa.map(f => [f.via, f]));
         const pone = (r, f) => {
           const otro = via.get(f.via + (r.f ? 'P' : 'M'));
           return { i: f.id, n: f.nombre, b: ano(f.nace), d: ano(f.muere), f: f.mujer ? 1 : 0, m: otro?.nombre, solo: 1, yo: f.via ? 0 : 1 };
@@ -286,7 +302,7 @@
           }
         }
         mio = familia.length && I.get(familia[0].id);
-        if (mio) Object.assign(mio, { yo: 1, solo: yo.permiso ? 0 : 1, b: mio.b || ano(familia[0].nace), m: mio.m || via.get(base?.via.endsWith('M') ? 'P' : 'M')?.nombre });
+        if (mio) Object.assign(mio, { yo: 1, adm: 0, solo: yo.permiso ? 0 : 1, b: mio.b || ano(familia[0].nace), m: mio.m || via.get(base?.via.endsWith('M') ? 'P' : 'M')?.nombre });
         for (const { id, ref, campo, dato } of cambios) {
           const r = I.get(campo === 'ficha' ? dato.ancla : ref); if (!r) continue;
           if (campo === 'nombre') r.n = dato.v;
