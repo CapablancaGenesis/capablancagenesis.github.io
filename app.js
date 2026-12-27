@@ -4,8 +4,10 @@
   const app = document.getElementById('app');
   const E = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const $ = (s, d = document) => d.querySelector(s);
-  const vista = new URLSearchParams(location.search).get('v');
-  let yo = null;
+  const url = new URLSearchParams(location.search), vista = url.get('v');
+  // Vista previa del administrador: «como» es una cuenta, una persona del árbol, «nueva» o «puerta».
+  const como = url.get('como');
+  let yo = null, previa = false;
 
   const LIMITE = 'Esta web se dedica al apellido Capablanca. Se añaden quienes lo llevan, sus cónyuges y sus hijos. Las demás familias emparentadas no se amplían aquí.';
 
@@ -40,7 +42,7 @@
 
   /* ---- Entrada ---- */
   function puerta(nueva) {
-    app.innerHTML = `<div class="puerta"><h1>Capablanca</h1><form class="hoja">
+    app.innerHTML = `${franja()}<div class="puerta"><h1>Capablanca</h1><form class="hoja">
       <h2>${nueva ? 'Pedir acceso' : 'Entrar'}</h2>
       <p class="muted">${nueva ? 'Este sitio es solo para la familia. Miguel revisa cada petición antes de abrir la puerta. ' + LIMITE : 'Sitio privado de la familia Capablanca.'}</p>
       ${nueva ? `<label for="nombre">Tu nombre y apellidos</label><input id="nombre" required minlength="5" maxlength="120" autocomplete="name">
@@ -55,6 +57,7 @@
     $('#otra').onclick = () => puerta(!nueva);
     $('form').onsubmit = async e => {
       e.preventDefault();
+      if (previa) { $('.aviso').textContent = 'Vista previa: aquí no se envía nada.'; return; }
       const c = { email: $('#correo').value.trim(), password: $('#clave').value };
       let sesion;
       const ok = await haz($('button.si'), $('.aviso'), async () => {
@@ -67,25 +70,53 @@
   }
   function espera() {
     const no = yo.estado === 'rechazado';
-    app.innerHTML = `<div class="puerta"><h1>Capablanca</h1><div class="hoja"><h2>${no ? 'Sin acceso' : 'Petición recibida'}</h2>
+    app.innerHTML = `${franja()}<div class="puerta"><h1>Capablanca</h1><div class="hoja"><h2>${no ? 'Sin acceso' : 'Petición recibida'}</h2>
       <p>${no ? 'Tu cuenta no tiene acceso al sitio. Si crees que es un error, escribe a' : `${E(yo.nombre)}, Miguel tiene que aprobar tu cuenta. Vuelve a entrar más adelante con tu correo y tu contraseña. Si tienes prisa, escribe a`} <a href="mailto:CapablancaGenesis@icloud.com">CapablancaGenesis@icloud.com</a>.</p>
       <button class="si" id="otra">Comprobar otra vez</button><button class="liso" id="sal">Salir</button></div></div>`;
-    $('#otra').onclick = inicio; $('#sal').onclick = salir;
+    $('#otra').onclick = inicio; $('#sal').onclick = previa ? volver : salir;
+  }
+
+  /* ---- Las tres vistas de Miguel: administrar, la suya y la de cualquier otro ---- */
+  const volver = () => { location.href = '?v=revisar'; };
+  const franja = () => previa ? `<div class="franja" role="status" style="position:fixed;z-index:9;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:4px 20px;align-items:center;justify-content:center;padding:10px 16px;background:#ffb627;color:#3b2600;font:500 16px/1.4 'Hanken Grotesk',Helvetica,sans-serif"><span><b>Vista previa.</b> ${como === 'puerta' ? 'Así ve la web quien no tiene cuenta.' : como === 'nueva' ? 'Así la ve quien tiene cuenta, pero no está unido al árbol.' : `Así ve la web ${E(yo.nombre)}.`} No se guarda nada.</span><a href="?v=revisar" style="color:#3b2600;font-weight:700;padding:10px 0">Volver a administrar</a></div>` : '';
+
+  // La misma respuesta que da la base de datos a esa persona, calculada con la lista que solo lee el administrador.
+  function familiaDe(quien, arbol, cambios) {
+    const I = new Map(arbol.map(p => [p.id, p])), r = [];
+    const dato = (p, campo) => cambios.filter(c => c.ref === p.id && c.campo === campo).pop()?.dato.v ?? p[campo];
+    const sube = (id, via) => {
+      const p = I.get(id); if (!p || via.length > 9) return;
+      r.push(via.length > 2 ? { id, via, mujer: p.mujer, vive: p.vive } : { id, via, mujer: p.mujer, vive: p.vive, nombre: dato(p, 'nombre'), nace: dato(p, 'nace'), muere: dato(p, 'muere') });
+      sube(p.padre, via + 'P'); sube(p.madre, via + 'M');
+    };
+    sube(quien, '');
+    return r.sort((a, b) => a.via.length - b.via.length || (a.via < b.via ? 1 : -1));
+  }
+  async function ponerse() {
+    previa = true;
+    if (como === 'puerta') return;
+    if (como === 'nueva') { yo = { id: '', nombre: 'Nombre de quien entra', estado: 'aprobado', admin: false, persona: null, permiso: false }; return; }
+    const [m, p] = await Promise.all([
+      /^[0-9a-f-]{36}$/.test(como) ? pide(db.from('miembros').select('*').eq('id', como).maybeSingle()) : pide(db.from('miembros').select('*').eq('persona', como).maybeSingle()),
+      pide(db.from('personas').select('*').eq('id', como).maybeSingle())
+    ]);
+    if (!m && !p) return volver();
+    yo = m ? { ...m, admin: false } : { id: '', nombre: p.nombre, estado: 'aprobado', admin: false, persona: p.id, permiso: false };
   }
 
   /* ---- Página de Miguel y propuestas de cada uno ---- */
-  const barra = () => `<div class="arriba"><a href="./">Volver al sitio</a>${yo.admin && vista !== 'revisar' ? '<a href="?v=revisar">Revisar</a>' : ''}<button class="liso" id="sal">Salir</button></div>`;
+  const barra = () => previa ? `<div class="arriba"><a href="?v=como&como=${E(como)}">Volver al sitio</a></div>${franja()}` : `<div class="arriba">${yo.admin ? `<b>Vista:</b>${vista === 'revisar' ? '<span aria-current="page">Administrar</span>' : '<a href="?v=revisar">Administrar</a>'}<a href="./">La mía, como usuario</a><a href="?v=revisar#otro">La de otro</a>` : '<a href="./">Volver al sitio</a>'}<button class="liso" id="sal">Salir</button></div>`;
   const fecha = t => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
   const DATO = { v: 'Dato', n: 'Nombre y apellidos', b: 'Nacimiento', d: 'Muerte', texto: 'Lo que ha escrito' };
   const ESTADO = { pendiente: 'Pendiente de revisar', aprobada: 'Aprobada', rechazada: 'No aprobada' };
   const visibles = d => Object.keys(DATO).filter(k => k in d);
 
   async function mias() {
-    const p = await pide(db.from('propuestas').select('*').eq('autor', yo.id).order('id', { ascending: false }));
+    const p = !yo.id ? [] : await pide(db.from('propuestas').select('*').eq('autor', yo.id).order('id', { ascending: false }));
     app.innerHTML = `<div class="panel">${barra()}<h1>Mis propuestas</h1>${p.length ? p.map(x => `<div class="caso"><h3>${E(x.sobre)}</h3>
       <p class="muted">${CAMPO[x.campo]}. ${fecha(x.creado)}</p>${visibles(x.dato).filter(k => x.dato[k]).map(k => `<p><b>${DATO[k]}:</b> ${E(x.dato[k])}</p>`).join('')}
       <p><b>${ESTADO[x.estado]}</b>${x.respuesta ? `. ${E(x.respuesta)}` : ''}</p></div>`).join('') : '<p>Todavía no has propuesto nada. En la página de cada persona y de cada documento está «Corregir o añadir datos».</p>'}</div>`;
-    $('#sal').onclick = salir;
+    if (!previa) $('#sal').onclick = salir;
   }
 
   async function revisar() {
@@ -105,7 +136,7 @@
     const persona = (m, b) => `<div class="caso" data-m="${m.id}"><h3>${E(m.nombre)}</h3><p>${m.parentesco ? `Sus padres: ${E(m.parentesco)}` : ''}</p><p class="muted">${E(m.correo)}. ${fecha(m.creado)}</p>
       ${m.estado === 'rechazado' || !arbol.length ? '' : `<label>Quién es en el árbol${!m.persona && parecido(m) ? ' (propuesta: compruébalo)' : ''}<input data-q list="arbol" placeholder="Escribe su nombre y elige" value="${E(m.persona || parecido(m) ? rotulo(I.get(m.persona || parecido(m)) || { nombre: '' }) : '')}"></label>`}<div class="botones">${b}</div><p class="aviso" role="status"></p></div>`;
     const comun = c => /^doc /.test(c.ref) || c.campo === 'ficha' || I.get(c.ref)?.vive === false;
-    app.innerHTML = `<div class="panel">${barra()}<datalist id="arbol">${arbol.map(p => `<option value="${E(rotulo(p))}">`).join('')}</datalist><h1>Revisar</h1>
+    app.innerHTML = `<div class="panel">${barra()}<datalist id="arbol">${arbol.map(p => `<option value="${E(rotulo(p))}">`).join('')}</datalist><h1>Administrar</h1><p class="muted">Esta página solo la ves tú.</p>
       <h2>Quieren entrar (${piden.length})</h2>${piden.map(m => persona(m, '<button class="si" data-e="aprobado">Dejar entrar</button><button data-e="rechazado">No dejar entrar</button>')).join('') || '<p>Nadie está esperando.</p>'}
       <h2>Cambios propuestos (${pend.length})</h2>${pend.map(p => `<div class="caso" data-p="${p.id}"><h3>${E(p.sobre)}</h3>
         <p class="muted">${CAMPO[p.campo]}. Lo propone ${E(quien(p.autor))}, ${fecha(p.creado)}</p>
@@ -118,13 +149,23 @@
         ${p.archivos.map((a, i) => `<button class="liso" data-a="${E(a)}">Ver el archivo ${i + 1}</button> `).join('')}
         <label>Respuesta para quien lo propone, si quieres<input data-r maxlength="2000"></label>
         <div class="botones"><button class="si" data-e="aprobada">Aprobar</button><button data-e="rechazada">No aprobar</button></div><p class="aviso" role="status"></p></div>`).join('') || '<p>No hay nada pendiente.</p>'}
-      <h2>Miembros</h2>${gente.filter(m => m.estado === 'aprobado').map(m => persona(m, '<button data-u>Guardar quién es</button>' + (m.id === yo.id ? '' : '<button data-e="rechazado">Quitar el acceso</button>'))).join('')}
+      <h2 id="otro">Ver la web como otra persona</h2><p>Verás lo mismo que esa persona al entrar, tenga ya cuenta o no. No se guarda nada de lo que hagas.</p>
+      <form id="ver"><label for="cq">Persona del árbol</label><input id="cq" list="arbol" placeholder="Escribe su nombre y elige"><div class="botones"><button class="si">Ver como esta persona</button><button type="button" data-ir="nueva">Ver como alguien sin unir al árbol</button><button type="button" data-ir="puerta">Ver como quien no tiene cuenta</button></div><p class="aviso" role="status"></p></form>
+      <h2>Miembros</h2>${gente.filter(m => m.estado === 'aprobado').map(m => persona(m, '<button data-u>Guardar quién es</button>' + (m.id === yo.id ? '' : `<button data-ir="${m.id}">Ver la web como ${E(m.nombre)}</button>` + '<button data-e="rechazado">Quitar el acceso</button>'))).join('')}
       ${gente.some(m => m.estado === 'rechazado') ? `<h2>Sin acceso</h2>${gente.filter(m => m.estado === 'rechazado').map(m => persona(m, '<button data-e="aprobado">Dejar entrar</button>')).join('')}` : ''}
       <h2>Ya revisado</h2>${hechas.map(p => `<div class="caso" data-p="${p.id}"><h3>${E(p.sobre)}</h3><p class="muted">${CAMPO[p.campo]}. ${E(quien(p.autor))}. ${ESTADO[p.estado]}</p><p>${E(p.dato.v || p.dato.n || p.dato.texto)}</p><div class="botones"><button data-e="pendiente">Volver a revisarlo</button></div><p class="aviso" role="status"></p></div>`).join('') || '<p>Todavía nada.</p>'}
       <h2>Textos del sitio</h2><p>Aquí se carga el archivo con el árbol, la historia y los documentos cuando hay una versión nueva.</p>
       <label for="arch">Archivo contenido.json</label><input type="file" id="arch" accept=".json"><p class="aviso" id="carga" role="status"></p></div>`;
     $('#sal').onclick = salir;
+    $('#ver').onsubmit = e => {
+      e.preventDefault();
+      const id = porRotulo.get($('#cq').value.trim());
+      if (id) location.href = `?v=como&como=${encodeURIComponent(id)}`;
+      else { const a = $('#ver .aviso'); a.className = 'aviso mal'; a.textContent = arbol.length ? 'Elige a la persona en la lista que sale al escribir.' : 'Primero hay que cargar el contenido, al final de esta página.'; }
+    };
+    if (location.hash === '#otro') $('#otro').scrollIntoView();
     $('.panel').onclick = async e => {
+      const ir = e.target.closest('[data-ir]'); if (ir) { location.href = `?v=como&como=${ir.dataset.ir}`; return; }
       const b = e.target.closest('button'), caso = b?.closest('.caso'); if (!caso) return;
       const aviso = $('.aviso', caso);
       if (b.dataset.a) {
@@ -171,18 +212,19 @@
 
   /* ---- El sitio privado: se descarga después de entrar y sustituye a esta página ---- */
   async function sitio() {
-    const [filas, cambios, familia, permisos, pend] = await Promise.all([
+    let [filas, cambios, familia, permisos, pend] = await Promise.all([
       pide(db.from('contenido').select('clave,texto')), pide(db.rpc('cambios')),
       pide(db.rpc('mi_familia')), pide(db.rpc('con_permiso')),
       yo.admin ? Promise.all([
         pide(db.from('miembros').select('id').eq('estado', 'pendiente')), pide(db.from('propuestas').select('id').eq('estado', 'pendiente'))
       ]).then(a => a[0].length + a[1].length) : 0
     ]);
+    if (previa) familia = yo.persona ? familiaDe(yo.persona, await pide(db.from('personas').select('*')), cambios) : [];
     const C = Object.fromEntries(filas.map(f => [f.clave, f.texto]));
     if (!C.sitio) { if (yo.admin) return revisar(); app.innerHTML = '<p class="espera">El sitio todavía se está preparando.</p>'; return; }
     window.CAPA = capa(C, cambios, familia, permisos);
-    const nav = (yo.admin ? `<a href="?v=revisar">Revisar${pend ? ` (${pend})` : ''}</a>` : '') + '<a href="?v=mias">Mis propuestas</a><a href="?v=salir">Salir</a></nav>';
-    const html = C.sitio.replace('<script src="datos/mapa.js"></script>', () => `<script>${C['mapa.js']}</script>`).replace('</nav>', () => nav);
+    const nav = previa ? `<a href="?v=mias&como=${E(como)}">Mis propuestas</a></nav>` : (yo.admin ? `<a href="?v=revisar">Administrar${pend ? ` (${pend})` : ''}</a>` : '') + '<a href="?v=mias">Mis propuestas</a><a href="?v=salir">Salir</a></nav>';
+    const html = C.sitio.replace('<script src="datos/mapa.js"></script>', () => `<script>${C['mapa.js']}</script>`).replace('</nav>', () => nav).replace('</body>', () => (previa ? '<div style="height:70px"></div>' : '') + franja() + '</body>');
     document.open(); document.write(html); document.close();
   }
 
@@ -243,6 +285,7 @@
           const dato = campo === 'hijo' ? { n: v, b: q('#p-b').value.trim(), d: q('#p-d').value.trim(), f: q('#p-g').value ? 1 : 0, vive: q('#p-viv').value === 'yo' } : { v };
           const lista = [...q('#p-arc').files];
           if (lista.length > 10 || lista.some(a => a.size > 10485760)) { est.textContent = 'Como máximo diez archivos, de 10 MB cada uno.'; return; }
+          if (previa) { est.textContent = 'Vista previa: aquí esa persona te enviaría su propuesta. No se ha enviado nada.'; return; }
           b.disabled = true; est.textContent = 'Enviando…';
           try {
             const archivos = [];
@@ -264,6 +307,7 @@
         si.nextElementSibling.textContent = 'Que los demás miembros vean mi nombre en el árbol. Puedo quitarlo cuando quiera.';
         si.checked = yo.permiso;
         si.onchange = async () => {
+          if (previa) { est.textContent = 'Vista previa: el permiso solo lo da cada uno. No se ha cambiado nada.'; si.checked = yo.permiso; return; }
           si.disabled = true; est.textContent = 'Guardando…';
           try { await pide(db.rpc('dar_permiso', { si: si.checked })); est.textContent = si.checked ? 'Guardado. Los demás ya te ven en el árbol.' : 'Guardado. Los demás ya no ven tu nombre.'; }
           catch (x) { console.error(x); si.checked = !si.checked; est.textContent = 'No se ha podido guardar. Vuelve a intentarlo.'; }
@@ -280,6 +324,7 @@
       if (!session) return puerta(false);
       yo = await pide(db.from('miembros').select('*').eq('id', session.user.id).maybeSingle());
       if (!yo) return salir();
+      if (como && yo.admin) { await ponerse(); if (como === 'puerta') return puerta(false); }
       if (yo.estado !== 'aprobado') return espera();
       if (vista === 'mias') return await mias();
       if (vista === 'revisar' && yo.admin) return await revisar();
