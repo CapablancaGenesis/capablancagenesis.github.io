@@ -42,8 +42,8 @@
 
   /* ---- El permiso se pregunta antes que nada: al pedir la cuenta o, si ya la tenía, al entrar por primera vez ---- */
   const PREGUNTA = '¿Quieres que la familia te vea en el árbol?';
-  const VEN = 'Solo entran los Capablanca que Miguel aprueba. Puedes cambiar de idea cuando quieras.';
-  const OPCION = [['si', 'Sí, que me vean', 'Tu nombre sale en tu sitio del árbol.'], ['no', 'Por ahora no', 'En tu lugar pone «Familiar sin nombrar». Tú sí te ves.']];
+  const VEN = 'Solo entran los Capablanca que Miguel aprueba. Si dices que sí, queda así; si un día quieres dejar de salir, se lo pides a Miguel.';
+  const OPCION = [['si', 'Sí, que me vean', 'Tu nombre sale en tu sitio del árbol.'], ['no', 'Por ahora no', 'En tu lugar pone «Familiar sin nombrar». Puedes decir que sí más adelante.']];
   function decide() {
     app.innerHTML = `<div class="puerta"><h1>Capablanca</h1><div class="hoja"><h2>${PREGUNTA}</h2><p class="muted">${VEN}</p>
       ${OPCION.map(o => `<button class="op" data-o="${o[0]}"><b>${o[1]}</b><span>${o[2]}</span></button>`).join('')}<p class="aviso" role="status"></p></div></div>`;
@@ -168,7 +168,7 @@
         <div class="botones"><button class="si" data-e="aprobada">Aprobar</button><button data-e="rechazada">No aprobar</button></div><p class="aviso" role="status"></p></div>`).join('') || '<p>No hay nada pendiente.</p>'}
       <h2 id="otro">Ver la web como otra persona</h2><p>Verás lo mismo que esa persona al entrar, tenga ya cuenta o no. No se guarda nada de lo que hagas.</p>
       <form id="ver"><label for="cq">Persona del árbol</label><input id="cq" list="arbol" placeholder="Escribe su nombre y elige"><div class="botones"><button class="si">Ver como esta persona</button><button type="button" data-ir="nueva">Ver como alguien sin unir al árbol</button><button type="button" data-ir="puerta">Ver como quien no tiene cuenta</button></div><p class="aviso" role="status"></p></form>
-      <h2>Miembros</h2>${gente.filter(m => m.estado === 'aprobado').map(m => persona(m, '<button data-u>Guardar quién es</button>' + (m.id === yo.id ? '' : `<button data-ir="${m.id}">Ver la web como ${E(m.nombre)}</button>` + '<button data-e="rechazado">Quitar el acceso</button>'))).join('')}
+      <h2>Miembros</h2>${gente.filter(m => m.estado === 'aprobado').map(m => persona(m, '<button data-u>Guardar quién es</button>' + (m.permiso ? '<button data-oculta>Dejar de mostrar su nombre</button>' : '') + (m.id === yo.id ? '' : `<button data-ir="${m.id}">Ver la web como ${E(m.nombre)}</button>` + '<button data-e="rechazado">Quitar el acceso</button>'))).join('')}
       ${gente.some(m => m.estado === 'rechazado') ? `<h2>Sin acceso</h2>${gente.filter(m => m.estado === 'rechazado').map(m => persona(m, '<button data-e="aprobado">Dejar entrar</button>')).join('')}` : ''}
       <h2>Ya revisado</h2>${hechas.map(p => `<div class="caso" data-p="${p.id}"><h3>${E(p.sobre)}</h3><p class="muted">${CAMPO[p.campo]}. ${E(quien(p.autor))}. ${ESTADO[p.estado]}</p><p>${E(p.dato.v || p.dato.n || p.dato.texto)}</p><div class="botones"><button data-e="pendiente">Volver a revisarlo</button></div><p class="aviso" role="status"></p></div>`).join('') || '<p>Todavía nada.</p>'}
       <h2>Textos del sitio</h2><p>Aquí se carga el archivo con el árbol, la historia y los documentos cuando hay una versión nueva.</p>
@@ -185,6 +185,12 @@
       const ir = e.target.closest('[data-ir]'); if (ir) { location.href = `?v=como&como=${ir.dataset.ir}`; return; }
       const b = e.target.closest('button'), caso = b?.closest('.caso'); if (!caso) return;
       const aviso = $('.aviso', caso);
+      // Quien quiera dejar de salir se lo pide a Miguel. Soltar a la persona y volver a unirla le retira el permiso.
+      if ('oculta' in b.dataset) {
+        const m = gente.find(x => x.id === caso.dataset.m);
+        if (await haz(b, aviso, async () => { for (const quien of [null, m.persona]) await pide(db.rpc('enlazar', { miembro: m.id, quien })); })) { const y = scrollY; await revisar(); scrollTo(0, y); }
+        return;
+      }
       if (b.dataset.a) {
         const v = window.open('', '_blank');
         const ok = await haz(b, aviso, async () => { const { signedUrl } = await pide(db.storage.from('aportes').createSignedUrl(b.dataset.a, 300)); v.location = signedUrl; });
@@ -458,7 +464,7 @@
         si.onchange = async () => {
           if (previa) { est.textContent = 'Vista previa: el permiso solo lo da cada uno. No se ha cambiado nada.'; si.checked = yo.permiso; return; }
           si.disabled = true; est.textContent = 'Guardando…';
-          try { await pide(db.rpc('dar_permiso', { si: si.checked })); yo.permiso = si.checked; if (mio) mio.solo = si.checked ? 0 : 1; est.textContent = si.checked ? 'Guardado. Los demás ya te ven en el árbol.' : 'Guardado. Los demás ya no ven tu nombre.'; }
+          try { await pide(db.rpc('dar_permiso', { si: si.checked })); yo.permiso = si.checked; if (mio) mio.solo = si.checked ? 0 : 1; est.textContent = si.checked ? 'Guardado. La familia ya te ve en el árbol.' : 'Guardado. Los demás ya no ven tu nombre.'; }
           catch (x) { console.error(x); si.checked = !si.checked; est.textContent = 'No se ha podido guardar. Vuelve a intentarlo.'; }
           si.disabled = false;
         };
