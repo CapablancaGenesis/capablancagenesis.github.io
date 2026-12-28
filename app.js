@@ -325,7 +325,7 @@
             for (const p of H.get(r.i) || []) {
               const ya = I.get(p.id), otro = P.get(p.padre === r.i ? p.madre : p.padre);
               const d = { i: p.id, n: p.nombre, b: ano(p.nace), d: ano(p.muere), f: p.mujer ? 1 : 0, m: otro?.nombre, adm: 1 };
-              if (!ya) cuelga(r, d, p.vive); else if (ya.x) { Object.assign(ya, d); delete ya.x; }
+              if (!ya) cuelga(r, d, p.vive); else if (ya.x) { Object.assign(ya, d); delete ya.x; } else if (ya.l && !ya.b) { ya.b = d.b; ya.m ||= d.m; }
             }
             r.c?.sort((a, b) => (+ano(a.b) || 9999) - (+ano(b.b) || 9999));
             r.c?.forEach(baja);
