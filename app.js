@@ -152,7 +152,16 @@
     const piden = gente.filter(m => m.estado === 'pendiente'), pend = todas.filter(p => p.estado === 'pendiente').reverse();
     const hechas = todas.filter(p => p.estado !== 'pendiente');
     const persona = (m, b) => `<div class="caso" data-m="${m.id}"><h3>${E(m.nombre)}</h3><p>${m.parentesco ? `Sus padres: ${E(m.parentesco)}` : ''}</p><p class="muted">${E(m.correo)}. Pidió entrar el ${hora(m.creado)}.${m.estado === 'aprobado' && m.id !== yo.id && 'aprobado' in m ? m.aprobado ? ` Aprobado el ${hora(m.aprobado)}.` : ' La hora en que se aprobó no quedó guardada.' : ''}</p>
-      ${m.estado === 'rechazado' || !arbol.length ? '' : `<label>Quién es en el árbol${!m.persona && parecido(m) ? ' (propuesta: compruébalo)' : ''}<input data-q list="arbol" placeholder="Escribe su nombre y elige" value="${E(m.persona || parecido(m) ? rotulo(I.get(m.persona || parecido(m)) || { nombre: '' }) : '')}"></label>`}<div class="botones">${b}</div><p class="aviso" role="status"></p></div>`;
+      ${m.estado === 'rechazado' || !arbol.length ? '' : `<label>Quién es en el árbol<input data-q data-g="${E(m.persona ? rotulo(I.get(m.persona) || { nombre: '' }) : '')}" list="arbol" placeholder="Escribe su nombre y elige" value="${E(m.persona || parecido(m) ? rotulo(I.get(m.persona || parecido(m)) || { nombre: '' }) : '')}"></label><p class="est" role="status"></p>`}<div class="botones">${b}</div><p class="aviso" role="status"></p></div>`;
+    // Si lo que pone la casilla es lo guardado, y qué hay que pulsar si no lo es.
+    const marca = caso => {
+      const q = $('[data-q]', caso); if (!q) return;
+      const t = q.value.trim(), g = q.dataset.g, igual = t === g, u = $('[data-u]', caso), est = $('.est', caso), ok = igual && !!g;
+      est.className = 'est ' + (ok ? 'bien' : 'falta');
+      const boton = u ? 'Pulsa «Guardar quién es»' : 'Se guardará al pulsar «Dejar entrar»';
+      est.innerHTML = ok ? '<b>✓ Guardado</b>' : `<b>Sin guardar</b> ${igual ? 'Esta cuenta no está unida a nadie del árbol. Escribe su nombre y elige.' : !t ? `La casilla está vacía. ${boton} si quieres separar esta cuenta del árbol.` : g ? `Has cambiado a la persona. ${boton}.` : `Comprueba que es esta persona. ${boton}.`}`;
+      if (u) u.hidden = igual;
+    };
     const comun = c => /^doc /.test(c.ref) || c.campo === 'ficha' || I.get(c.ref)?.vive === false;
     app.innerHTML = `<div class="panel">${barra()}<datalist id="arbol">${arbol.map(p => `<option value="${E(rotulo(p))}">`).join('')}</datalist><h1>Administrar</h1><p class="muted">Esta página solo la ves tú.</p>
       <h2>Quieren entrar (${piden.length})</h2>${piden.map(m => persona(m, '<button class="si" data-e="aprobado">Dejar entrar</button><button data-e="rechazado">No dejar entrar</button>')).join('') || '<p>Nadie está esperando.</p>'}
@@ -175,6 +184,8 @@
       <h2>Textos del sitio</h2><p>Aquí se carga el archivo con el árbol, la historia y los documentos cuando hay una versión nueva.</p>
       <label for="arch">Archivo contenido.json</label><input type="file" id="arch" accept=".json"><p class="aviso" id="carga" role="status"></p></div>`;
     $('#sal').onclick = salir;
+    document.querySelectorAll('.caso').forEach(marca);
+    $('.panel').oninput = e => { if (e.target.matches('[data-q]')) { const c = e.target.closest('.caso'); $('.aviso', c).textContent = ''; marca(c); } };
     $('#ver').onsubmit = e => {
       e.preventDefault();
       const id = porRotulo.get($('#cq').value.trim());
@@ -203,7 +214,9 @@
       if (q && estado !== 'rechazado') {
         const t = q.value.trim(), quien = porRotulo.get(t) || null;
         if (t && !quien) { aviso.className = 'aviso mal'; aviso.textContent = 'Elige a la persona en la lista que sale al escribir, o deja la casilla vacía.'; return; }
-        if (!await haz(b, aviso, async () => { await pide(db.rpc('enlazar', { miembro: caso.dataset.m, quien })); return 'Guardado.'; })) return;
+        if (!await haz(b, aviso, async () => { await pide(db.rpc('enlazar', { miembro: caso.dataset.m, quien })); return ''; })) return;
+        if (q.dataset.g !== t) $('[data-oculta]', caso)?.remove();
+        q.dataset.g = t; marca(caso);
         if (!estado) return;
       }
       const ok = await haz(b, aviso, async () => {
