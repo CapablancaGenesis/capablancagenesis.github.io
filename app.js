@@ -148,7 +148,7 @@
     ]);
     // «Nombre (años), de padre y madre»: así se distinguen los que se llaman igual.
     const I = new Map(arbol.map(p => [p.id, p])), llano = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter(w => w && !/^(de|del|la|las|los|y)$/.test(w));
-    const rotulo = p => `${p.nombre}${p.nace || p.muere ? ` (${[p.nace, p.muere].map(t => t.replace(/^\d+ de \S+ de /, '')).filter(Boolean).join(' – ')})` : ''}${p.padre || p.madre ? `, de ${[p.padre, p.madre].map(k => I.get(k)?.nombre).filter(Boolean).join(' y ')}` : ''}`;
+    const rotulo = p => `${p.nombre}${p.nace || p.muere ? ` (${[p.nace, p.muere].map(t => t.replace(/^\d+ de \S+ de /, '').replace(/, .*/, '')).filter(Boolean).join(' – ')})` : ''}${p.padre || p.madre ? `, de ${[p.padre, p.madre].map(k => I.get(k)?.nombre).filter(Boolean).join(' y ')}` : ''}`;
     const porRotulo = new Map(arbol.map(p => [rotulo(p), p.id]));
     const parecido = m => { const w = llano(m.nombre), r = arbol.filter(p => { const q = llano(p.nombre); return w.length > 1 && w.every(x => q.includes(x)); }); return r.length === 1 ? r[0].id : null; };
     const quien = id => gente.find(m => m.id === id)?.nombre || 'Alguien que ya no está';
