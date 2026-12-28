@@ -43,3 +43,18 @@ button.op{display:block}
 .est b{display:inline-block;margin-right:6px;padding:2px 11px;border-radius:9px}
 .est.bien b{background:light-dark(#d5f0dc,#174a2a);color:light-dark(#14532d,#b9f3cb)}
 .est.falta b{background:#ffd27a;color:#3a2600}
+.cifras{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:22px 0 14px}
+.cifras>div{padding:16px;border-radius:14px;background:var(--soft)}
+.cifras span{display:block;font-size:15px}
+.cifras b{display:block;font:400 38px/1.2 "Young Serif",Georgia,serif}
+.tabla{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{padding-block:0}
+th button.liso{white-space:nowrap;font-weight:700}
+td:nth-child(2){min-width:180px}
+.uso{display:grid;grid-template-columns:minmax(120px,210px) 1fr 44px;gap:12px;align-items:center;margin:10px 0}
+.uso>i{height:14px;border-radius:7px;background:var(--soft);overflow:hidden}
+.uso>i>i{display:block;height:100%;border-radius:7px;background:#13a6d8}
+.uso b{text-align:right}
+summary{min-height:44px;padding:9px 0;font-weight:700;color:var(--enlace);cursor:pointer}

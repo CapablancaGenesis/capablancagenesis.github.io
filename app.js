@@ -122,7 +122,7 @@
   }
 
   /* ---- Página de Miguel y propuestas de cada uno ---- */
-  const barra = () => previa ? `<div class="arriba"><a href="?v=como&como=${E(como)}">Volver al sitio</a></div>${franja()}` : `<div class="arriba">${yo.admin ? `<b>Vista:</b>${vista === 'revisar' ? '<span aria-current="page">Administrar</span>' : '<a href="?v=revisar">Administrar</a>'}<a href="./">La mía, como usuario</a><a href="?v=revisar#otro">La de otro</a>` : '<a href="./">Volver al sitio</a>'}<button class="liso" id="sal">Salir</button></div>`;
+  const barra = () => previa ? `<div class="arriba"><a href="?v=como&como=${E(como)}">Volver al sitio</a></div>${franja()}` : `<div class="arriba">${yo.admin ? `<b>Vista:</b>${[['revisar', 'Administrar'], ['uso', 'Uso de la web']].map(([v, t]) => vista === v ? `<span aria-current="page">${t}</span>` : `<a href="?v=${v}">${t}</a>`).join('')}<a href="./">La mía, como usuario</a><a href="?v=revisar#otro">La de otro</a>` : '<a href="./">Volver al sitio</a>'}<button class="liso" id="sal">Salir</button></div>`;
   const hora = t => `${fecha(t)} a las ${new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
   const fecha = t => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
   const DATO = { v: 'Dato', n: 'Nombre y apellidos', b: 'Nacimiento', d: 'Muerte', texto: 'Lo que ha escrito' };
@@ -255,6 +255,62 @@
     });
   }
 
+  /* ---- Uso de la web, como en la del club: solo lo ve Miguel ---- */
+  const VISTA = { inicio: 'Tú (la portada)', arbol: 'El árbol', historia: 'La historia', documentos: 'Documentos', persona: 'Páginas de personas', familia: 'Familias de los cónyuges', doc: 'Un documento abierto', mias: 'Mis propuestas' };
+  // Se apunta el apartado, nunca la persona ni el documento. Si falla, la web sigue igual.
+  const apunta = que => { if (!previa) pide(db.rpc('apunta_uso', { que })).catch(() => {}); };
+  function apartado() {
+    const m = location.hash.match(/^#(doc|persona|linea|mio|familia)-/);
+    if (m) return { doc: 'doc', familia: 'familia' }[m[1]] || 'persona';
+    return document.querySelector('.pag:not([hidden])')?.id.slice(2) || 'inicio';
+  }
+
+  async function uso() {
+    const [gente, arbol, datos] = await Promise.all([
+      pide(db.from('miembros').select('*').order('creado', { ascending: false })),
+      pide(db.from('personas').select('*')),
+      pide(db.rpc('uso_resumen')).catch(e => { console.error(e); return null; })
+    ]);
+    const cabeza = `<div class="panel">${barra()}<h1>Uso de la web</h1><p class="muted">Esta página solo la ves tú.</p>`;
+    if (!datos) {
+      app.innerHTML = `${cabeza}<p>No se han podido leer los datos. Si todavía no has pegado el texto 6 en Supabase, falta ese paso.</p></div>`;
+      $('#sal').onclick = salir; return;
+    }
+    const U = new Map(datos.map(u => [u.miembro, u])), semana = Date.now() - 7 * 864e5;
+    const llano = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    // Por apellidos: desde «Capablanca» si lo lleva; si no, sin la primera palabra.
+    const apellidos = n => { const t = llano(n).trim(), k = t.indexOf('capablanca'); return (k >= 0 ? t.slice(k) : t.replace(/^\S+\s+/, '')) + ' ' + t; };
+    const ano = p => +(/\d{4}/.exec(p?.nace || '') || [9999])[0];
+    const hace = t => { if (!t) return 'nunca'; const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return d < 1 ? 'hoy' : d === 1 ? 'ayer' : `hace ${d} días`; };
+    const orden = v => Object.entries(v).sort((a, b) => b[1] - a[1]);
+    const dentro = gente.filter(m => m.estado === 'aprobado').map(m => ({ ...m, ...(U.get(m.id) || { ultimo: null, entradas: 0, vistas: {} }) }));
+    const otros = dentro.filter(m => !m.admin), esperan = gente.filter(m => m.estado === 'pendiente').length;
+    const total = {}; for (const m of otros) for (const [k, n] of Object.entries(m.vistas)) total[k] = (total[k] || 0) + n;
+    const barras = orden(total), tope = barras[0]?.[1], con = new Set(gente.map(m => m.persona));
+    const sin = arbol.filter(p => p.vive && !con.has(p.id) && llano(p.nombre).includes('capablanca')).sort((a, b) => apellidos(a.nombre).localeCompare(apellidos(b.nombre)) || ano(a) - ano(b));
+    const cifra = (t, n, d) => `<div><span>${t}</span><b>${n}</b><span>${d}</span></div>`;
+    const COL = [['Alta', m => +new Date(m.aprobado || m.creado)], ['Miembro', m => apellidos(m.nombre)], ['Último acceso', m => +new Date(m.ultimo || 0)], ['Entradas', m => m.entradas], ['Lo que más mira', m => VISTA[orden(m.vistas)[0]?.[0]] || '']];
+    let col = 0, dir = -1;
+    const tabla = () => {
+      const v = COL[col][1], l = [...dentro].sort((a, b) => dir * (typeof v(a) === 'string' ? v(a).localeCompare(v(b)) : v(a) - v(b)));
+      $('#altas').innerHTML = `<thead><tr>${COL.map(([t], i) => `<th${i === col ? ` aria-sort="${dir > 0 ? 'ascending' : 'descending'}"` : ''}><button class="liso" data-c="${i}">${t}${i === col ? dir > 0 ? ' ▲' : ' ▼' : ''}</button></th>`).join('')}</tr></thead><tbody>${l.map(m => `<tr><td>${new Date(m.aprobado || m.creado).toLocaleDateString('es-ES')}</td><td>${E(m.nombre)}${m.admin ? ' <span class="muted">(administrador)</span>' : ''}</td><td>${hace(m.ultimo)}</td><td>${m.entradas}</td><td>${E(COL[4][1](m) || '—')}</td></tr>`).join('')}</tbody>`;
+    };
+    const desde = datos[0]?.desde;
+    app.innerHTML = `${cabeza}<div class="cifras">
+      ${cifra('Miembros con acceso', dentro.length, esperan ? `<a href="?v=revisar">${esperan} ${esperan === 1 ? 'espera' : 'esperan'} tu aprobación</a>` : 'nadie está esperando')}
+      ${cifra('Altas esta semana', otros.filter(m => new Date(m.aprobado || m.creado) > semana).length, 'últimos 7 días')}
+      ${cifra('Han entrado esta semana', otros.filter(m => m.ultimo && new Date(m.ultimo) > semana).length, 'personas distintas, sin contarte a ti')}
+      ${cifra('Entradas en 30 días', otros.reduce((n, m) => n + m.entradas, 0), 'sin contarte a ti')}</div>
+      <p class="muted">${desde ? `Las entradas y los apartados se cuentan desde el ${fecha(desde)}.` : 'Las entradas y los apartados se empiezan a contar ahora.'}</p>
+      <h2>Miembros (${dentro.length})</h2><p class="muted">Pulsa un título para ordenar. Pulsa otra vez para darle la vuelta.</p><div class="tabla"><table id="altas"></table></div>
+      <h2>Qué miran los miembros</h2><p class="muted">Veces que se abre cada apartado en los últimos 30 días, sin contarte a ti. No se guarda qué persona ni qué documento mira cada uno.</p>
+      ${barras.map(([k, n]) => `<div class="uso"><span>${VISTA[k] || E(k)}</span><i><i style="width:${n / tope * 100}%"></i></i><b>${n}</b></div>`).join('') || '<p>Todavía no hay datos. Aparecerán cuando entren los demás.</p>'}
+      <h2>Aún no tienen cuenta</h2><details><summary>Llevan el apellido Capablanca y no consta que hayan fallecido (${sin.length})</summary><p class="muted">Quien se une a su sitio del árbol desaparece solo de esta lista.</p><ul>${sin.map(p => `<li>${E(p.nombre)}${ano(p) < 9999 ? ` <span class="muted">(${ano(p)})</span>` : ''}</li>`).join('')}</ul></details></div>`;
+    tabla();
+    $('#sal').onclick = salir;
+    $('#altas').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const c = +b.dataset.c; dir = c === col ? -dir : c === 1 || c === 4 ? 1 : -1; col = c; tabla(); $(`[data-c="${c}"]`).focus(); };
+  }
+
   /* ---- El sitio privado: se descarga después de entrar y sustituye a esta página ---- */
   async function sitio() {
     // El árbol se abre como lo ve la familia, también para Miguel. Si él quiere, lo cambia a «ver a todos» y se recuerda en su aparato.
@@ -278,9 +334,12 @@
     if (!C.sitio) { if (yo.admin) return revisar(); app.innerHTML = '<p class="espera">El sitio todavía se está preparando.</p>'; return; }
     window.CAPA = capa(C, cambios, familia, permisos, todas, hijos, mias);
     if (yo.admin) Object.assign(window.CAPA, { ve: todos ? 'todos' : 'familia', cambia: v => { localStorage.setItem('capablanca-todos', v === 'todos' ? '1' : '0'); location.reload(); } });
-    const nav = previa ? `<a href="?v=mias&como=${E(como)}">Mis propuestas</a></nav>` : (yo.admin ? `<a href="?v=revisar">Administrar${pend ? ` (${pend})` : ''}</a>` : '') + '<a href="?v=mias">Mis propuestas</a><a href="?v=salir">Salir</a></nav>';
+    const nav = previa ? `<a href="?v=mias&como=${E(como)}">Mis propuestas</a></nav>` : (yo.admin ? `<a href="?v=revisar">Administrar${pend ? ` (${pend})` : ''}</a><a href="?v=uso">Uso de la web</a>` : '') + '<a href="?v=mias">Mis propuestas</a><a href="?v=salir">Salir</a></nav>';
     const html = C.sitio.replace('<script src="datos/mapa.js"></script>', () => `<script>${C['mapa.js']}</script>`).replace('</nav>', () => nav).replace('</body>', () => (previa ? '<div style="height:70px"></div>' : '') + franja() + '</body>');
     document.open(); document.write(html); document.close();
+    // Después de abrirse el sitio: abrirlo borra lo que estuviera escuchando antes.
+    const mira = () => setTimeout(() => apunta(apartado()), 300);
+    mira(); addEventListener('hashchange', mira);
   }
 
   // Los descendientes de una persona, con su camino por padre y madre.
@@ -544,8 +603,9 @@
       if (yo.estado !== 'aprobado') return espera();
       const dicho = session.user.user_metadata?.permiso;
       if (!previa && yo.persona && !yo.permiso && dicho === 'si') await guardaPermiso(true);
-      if (vista === 'mias') return await mias();
+      if (vista === 'mias') { apunta('mias'); return await mias(); }
       if (vista === 'revisar' && yo.admin) return await revisar();
+      if (vista === 'uso' && yo.admin) return await uso();
       if (!previa && yo.persona && !yo.permiso && !dicho) return decide();
       await sitio();
     } catch (e) {
