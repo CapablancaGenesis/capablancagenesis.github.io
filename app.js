@@ -172,8 +172,9 @@
         ${visibles(p.dato).map(k => `<label>${DATO[k]}<${k === 'texto' || p.campo === 'nota' ? 'textarea rows="5"' : 'input'} data-k="${k}"${k === 'texto' || p.campo === 'nota' ? `>${E(p.dato[k])}</textarea>` : ` value="${E(p.dato[k])}">`}</label>`).join('')}
         ${p.campo === 'hijo' ? `<p>${!p.dato.vive ? 'Dice que ha fallecido.' : p.dato.tuyo ? 'Vive. Es descendiente de quien lo propone, que dice tener su permiso o, si es menor, el de sus padres.' : 'Es quien lo propone y da permiso para salir con su nombre.'}</p>` : ''}
         ${p.campo === 'ficha' ? `<p>${p.dato.ancla ? 'Al aprobar, aparecerá en su sitio del árbol. Quien viva y no haya dado permiso saldrá sin nombre.' : 'Todavía no se une a nadie del árbol: al aprobar, queda anotado, pero hay que buscarle el sitio.'}</p>` : ''}
-        ${comun(p) || !arbol.length ? '' : `<p>${p.campo === 'hijo' ? 'Su padre o su madre vive: la familia lo verá cuando esa persona deje que la vean.' : ['nombre', 'nace', 'muere'].includes(p.campo) ? 'Es una persona que no sale en el árbol común: el cambio solo lo verá su familia.' : 'Es una persona que no sale en el árbol común: al aprobar queda anotado aquí, para que lo pases a tu árbol.'}</p>`}
-        ${['hijo', 'conyuge'].includes(p.campo) && I.has(p.ref) && !llano(I.get(p.ref).nombre).includes('capablanca') ? '<p class="mal">Ojo: amplía una rama que ya no lleva el apellido Capablanca.</p>' : ''}
+        ${p.campo === 'conyuge' && p.dato.id ? `<p>Vive y ya está en el árbol${I.has(p.dato.id) ? ` como ${E(rotulo(I.get(p.dato.id)))}` : ''}. Quien lo propone dice tener su permiso: al aprobar, la familia verá su nombre.</p>` : ''}
+        ${p.campo === 'conyuge' && p.dato.id || comun(p) || !arbol.length ? '' : `<p>${p.campo === 'hijo' ? 'Su padre o su madre vive: la familia lo verá cuando esa persona deje que la vean.' : ['nombre', 'nace', 'muere'].includes(p.campo) ? 'Es una persona que no sale en el árbol común: el cambio solo lo verá su familia.' : 'Es una persona que no sale en el árbol común: al aprobar queda anotado aquí, para que lo pases a tu árbol.'}</p>`}
+        ${['hijo', 'conyuge'].includes(p.campo) && !(p.campo === 'conyuge' && p.dato.id) && I.has(p.ref) && !llano(I.get(p.ref).nombre).includes('capablanca') ? '<p class="mal">Ojo: amplía una rama que ya no lleva el apellido Capablanca.</p>' : ''}
         <p><b>Cómo lo sabe:</b> ${E(p.fuente || 'no lo dice')}</p>
         ${p.archivos.map((a, i) => `<button class="liso" data-a="${E(a)}">Ver el archivo ${i + 1}</button> `).join('')}
         <label>Respuesta para quien lo propone, si quieres<input data-r maxlength="2000"></label>
@@ -267,7 +268,7 @@
       todos ? pide(db.from('personas').select('*')) : null,
       // Si la base de datos todavía no tiene esta función (texto 4), se sigue sin ella.
       pide(db.rpc('mi_descendencia')).catch(() => null),
-      yo.id ? pide(db.from('propuestas').select('*').eq('autor', yo.id).eq('campo', 'hijo').order('id')) : []
+      yo.id ? pide(db.from('propuestas').select('*').eq('autor', yo.id).order('id')).then(l => l.filter(p => p.campo === 'hijo' || p.campo === 'conyuge' && p.dato.id)) : []
     ]);
     if (previa) {
       const arbol = yo.persona ? await pide(db.from('personas').select('*')) : [];
@@ -308,7 +309,7 @@
       return true;
     };
     return {
-      familia, todas, nombre: yo.nombre, previa,
+      familia, todas, nombre: yo.nombre, previa, casados: [],
       lee: async f => JSON.parse(C[f]),
       // Lo aprobado se aplica sobre el árbol cada vez que se abre: retirarlo lo deshace.
       aplica(arbol) {
@@ -365,7 +366,7 @@
         }
         // Un nieto puede haberse aprobado antes que su padre: se repasan mientras se vaya encontrando sitio.
         for (let q = cambios.filter(c => c.campo === 'hijo'), n = -1; q.length && q.length !== n;) { n = q.length; q = q.filter(c => !pon(c)); }
-        for (const p of mias) if (p.estado === 'pendiente') pon(p, true);
+        for (const p of mias) if (p.estado === 'pendiente' && p.campo === 'hijo') pon(p, true);
         // Lo que no es de Miguel se marca (r.ap): qué dato es, quién lo aporta y qué ponía Miguel. Una nota no cambia ningún dato y ya va firmada.
         const suyo = new Map();
         const apunta = (r, c, antes) => {
@@ -379,12 +380,13 @@
         for (const c of cambios) {
           const { id, ref, campo, dato } = c, r = I.get(campo === 'ficha' ? dato.ancla : ref); if (!r) continue;
           if (campo === 'hijo') { const h = I.get('P' + id); if (h?.i === 'P' + id) apunta(h, c); }
-          else if (campo !== 'nota' && campo !== 'ficha') apunta(r, c, { nombre: r.n, nace: r.b, muere: r.d, oficio: r.o }[campo]);
+          else if (campo !== 'nota' && campo !== 'ficha' && !(campo === 'conyuge' && dato.id)) apunta(r, c, { nombre: r.n, nace: r.b, muere: r.d, oficio: r.o }[campo]);
           if (campo === 'nombre') r.n = dato.v;
           if (campo === 'nace') r.b = dato.v;
           if (campo === 'muere') r.d = dato.v;
           if (campo === 'oficio') r.o = dato.v;
-          if (campo === 'conyuge') (r.u ||= []).push(dato.v);
+          // Un cónyuge que ya está en el árbol y vive: su marido o su mujer ha dado el permiso en su nombre.
+          if (campo === 'conyuge') { if (dato.id) this.casados.push(dato); else (r.u ||= []).push(dato.v); }
           if (campo === 'ficha') {
             let p = r;
             dato.medio.forEach((m, k) => p = cuelga(p, m.vive ? { i: `P${id}-${k}`, x: 1, c: [] } : { i: `P${id}-${k}`, n: m.n, b: '', d: '', f: m.f }, m.vive));
@@ -393,7 +395,7 @@
         }
       },
       // «Tus hijos y nietos», en la página «Tú»: se añaden aquí mismo. Los de Miguel no esperan revisión; los demás, sí.
-      tuyos() {
+      async tuyos() {
         const caja = document.getElementById('tuyos'); caja.hidden = !mio; if (!mio) return;
         const lista = document.getElementById('t-lista');
         const como = h => h.pend ? 'Pendiente de que Miguel lo apruebe. De momento solo lo ves tú.' : h.d ? '' : h.l ? 'La familia ve su nombre.' : `Solo ${h.f ? 'la' : 'lo'} ves tú.`;
@@ -401,7 +403,13 @@
           <div class="ac" data-i="${E(h.i)}">${!h.pend && !h.d && !h.l ? `<button type="button" data-h="ver">Que la familia ${h.f ? 'la' : 'lo'} vea</button>` : ''}<button type="button" data-h="mas">Añadir un hijo ${h.f ? 'de ella' : 'de él'}</button>${h.pid && yo.admin ? `<button type="button" data-h="quita">${/^P\d/.test(h.i) ? 'Quitar' : 'Volver a ocultar'}</button>` : ''}</div>${rama(h)}</li>`;
         const rama = r => r.c?.length ? `<ul>${r.c.map(h => h.x ? `<li><span class="es">Familiar sin nombrar</span>${rama(h)}</li>` : fila(h)).join('')}</ul>` : '';
         document.getElementById('t-aviso').hidden = yo.permiso; document.getElementById('t-pide').hidden = yo.admin;
-        lista.innerHTML = `${rama(mio) || '<p>Todavía no hay ninguno.</p>'}<div class="ac" data-i="${E(mio.i)}"><button type="button" class="perm" data-h="mas">Añadir un hijo o una hija</button></div>`;
+        const F = JSON.parse(C['familias.json']), suyos = [...new Set(F.f.filter(x => x.slice(0, 2).includes(mio.i)).flatMap(x => x.slice(0, 2)))].filter(x => x && x !== mio.i && F.q[x] === 0);
+        // El nombre de quien vive no viene en el árbol: Miguel lo lee de su lista; los demás lo escriben.
+        const sabe = yo.admin ? await Promise.all(suyos.map(x => pide(db.from('personas').select('*').eq('id', x).maybeSingle()).catch(() => null))) : [];
+        const parejas = suyos.map((x, k) => ({ id: x, p: sabe[k], si: this.casados.find(d => d.id === x), pen: mias.find(m => m.campo === 'conyuge' && m.dato.id === x && m.estado === 'pendiente'), mia: mias.find(m => m.campo === 'conyuge' && m.dato.id === x && m.estado === 'aprobada') }));
+        const pareja = c => `<li><b>${E(c.si?.v || c.pen?.dato.v || c.p?.nombre || 'Tu cónyuge')}</b><span class="es">${c.si ? '<b class="sello bien">✓ La familia ve su nombre</b>' : c.pen ? 'Pendiente de que Miguel lo apruebe.' : '<b class="sello falta">Falta su permiso</b> La familia no ve su nombre.'}</span>
+          <div class="ac" data-c="${E(c.id)}">${c.si || c.pen ? '' : '<button type="button" class="perm" data-h="cver">Dar permiso en su nombre</button>'}${c.mia && yo.admin ? '<button type="button" data-h="cquita">Volver a ocultar</button>' : ''}</div></li>`;
+        lista.innerHTML = `${parejas.length ? `<h3>Tu cónyuge</h3><ul>${parejas.map(pareja).join('')}</ul><h3>Tus hijos y nietos</h3>` : ''}${rama(mio) || '<p>Todavía no hay ninguno.</p>'}<div class="ac" data-i="${E(mio.i)}"><button type="button" class="perm" data-h="mas">Añadir un hijo o una hija</button></div>`;
         const permiso = 'Tengo su permiso para que la familia vea su nombre. Si es menor de edad, el de sus padres.';
         const guarda = async (f, p) => {
           const est = f.querySelector('.est'), b = f.querySelector('.si');
@@ -418,6 +426,29 @@
           const b = e.target.closest('[data-h]'); if (!b) return;
           const ac = b.closest('.ac'), h = I.get(ac.dataset.i), que = b.dataset.h;
           lista.querySelector('form')?.remove();
+          const c = parejas.find(x => x.id === ac.dataset.c);
+          if (c) {
+            const hecho = () => { location.hash = 'tuyos'; location.reload(); };
+            const pasa = (id, estado) => pide(db.from('propuestas').update({ estado, revisado: new Date().toISOString() }).eq('id', id).select('id'));
+            if (que === 'cquita') { if (previa) return; b.disabled = true; try { await pasa(c.mia.id, 'rechazada'); hecho(); } catch (x) { console.error(x); b.disabled = false; b.textContent = 'No se ha podido ocultar'; } return; }
+            const f = document.createElement('form');
+            f.innerHTML = `<label>Nombre y apellidos<input name="n" required minlength="2" maxlength="120" value="${E(c.p?.nombre || '')}"></label>
+              <label>Año de nacimiento, si quiere que se vea<input name="b" inputmode="numeric" pattern="\\d{4}" maxlength="4" value="${E(ano(c.p?.nace))}"></label>
+              <label class="ok pe"><input type="checkbox" name="p" required> <span>Tengo su permiso para que la familia vea su nombre.</span></label>
+              <button class="perm si">${yo.admin ? 'Guardar' : 'Enviar a Miguel'}</button> <button type="button" class="no">Cancelar</button><p class="est" role="status"></p>`;
+            ac.after(f); f.n.focus(); f.querySelector('.no').onclick = () => f.remove();
+            f.onsubmit = async ev => {
+              ev.preventDefault(); const est = f.querySelector('.est'), g = f.querySelector('.si');
+              if (previa) { est.textContent = 'Vista previa: no se ha guardado nada.'; return; }
+              g.disabled = true; est.textContent = 'Guardando…';
+              try {
+                const { id } = await pide(db.from('propuestas').insert({ ref: mio.i, sobre: `Cónyuge de ${mio.n}`.slice(0, 300), campo: 'conyuge', dato: { v: f.n.value.trim(), b: f.b.value, id: c.id, f: c.p?.mujer ? 1 : 0, vive: true, tuyo: 1 }, fuente: 'Es su cónyuge y dice tener su permiso', archivos: [] }).select('id').single());
+                if (yo.admin) await pasa(id, 'aprobada');
+                hecho();
+              } catch (x) { console.error(x); est.textContent = 'No se ha podido guardar. Vuelve a intentarlo.'; g.disabled = false; }
+            };
+            return;
+          }
           if (que === 'quita') {
             if (previa) return;
             b.disabled = true;
