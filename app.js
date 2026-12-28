@@ -7,7 +7,7 @@
   const url = new URLSearchParams(location.search), vista = url.get('v');
   // Vista previa del administrador: «como» es una cuenta, una persona del árbol, «nueva» o «puerta».
   const como = url.get('como');
-  let yo = null, previa = false;
+  let yo = null, previa = false, propias = [];
 
   const LIMITE = 'Esta web se dedica al apellido Capablanca. Se añaden quienes lo llevan, sus cónyuges y sus hijos. Las familias de los cónyuges se pueden consultar, pero no se amplían aquí.';
 
@@ -16,6 +16,9 @@
     oficio: 'Decir a qué se dedicó', conyuge: 'Añadir a su cónyuge', hijo: 'Añadir a un hijo o una hija',
     nota: 'Contar algo o aportar un documento', ficha: 'Pide su sitio en el árbol'
   };
+  // Lo que va en la ficha y no es un dato del árbol se guarda como nota con su tema (dato.t).
+  const TEMA = { boda: 'Su boda', estudios: 'Sus estudios', vida: 'Su vida' };
+  const asunto = p => TEMA[p.dato.t] || CAMPO[p.campo];
   const PISTA = {
     nombre: 'Nombre y apellidos correctos', nace: 'Fecha y lugar de nacimiento', muere: 'Fecha y lugar de la muerte',
     oficio: 'Oficio o carrera', conyuge: 'Nombre y apellidos del cónyuge', hijo: 'Nombre y apellidos', nota: 'Escríbelo aquí'
@@ -125,15 +128,15 @@
   const barra = () => previa ? `<div class="arriba"><a href="?v=como&como=${E(como)}">Volver al sitio</a></div>${franja()}` : `<div class="arriba">${yo.admin ? `<b>Vista:</b>${[['revisar', 'Administrar'], ['uso', 'Uso de la web']].map(([v, t]) => vista === v ? `<span aria-current="page">${t}</span>` : `<a href="?v=${v}">${t}</a>`).join('')}<a href="./">La mía, como usuario</a><a href="?v=revisar#otro">La de otro</a>` : '<a href="./">Volver al sitio</a>'}<button class="liso" id="sal">Salir</button></div>`;
   const hora = t => `${fecha(t)} a las ${new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
   const fecha = t => new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
-  const DATO = { v: 'Dato', n: 'Nombre y apellidos', b: 'Nacimiento', d: 'Muerte', texto: 'Lo que ha escrito' };
+  const DATO = { v: 'Dato', l: 'Lugar', n: 'Nombre y apellidos', b: 'Nacimiento', d: 'Muerte', texto: 'Lo que ha escrito' };
   const ESTADO = { pendiente: 'Pendiente de revisar', aprobada: 'Aprobada', rechazada: 'No aprobada' };
   const visibles = d => Object.keys(DATO).filter(k => k in d);
 
   async function mias() {
     const p = !yo.id ? [] : await pide(db.from('propuestas').select('*').eq('autor', yo.id).order('id', { ascending: false }));
     app.innerHTML = `<div class="panel">${barra()}<h1>Mis propuestas</h1>${p.length ? p.map(x => `<div class="caso"><h3>${E(x.sobre)}</h3>
-      <p class="muted">${CAMPO[x.campo]}. ${fecha(x.creado)}</p>${visibles(x.dato).filter(k => x.dato[k]).map(k => `<p><b>${DATO[k]}:</b> ${E(x.dato[k])}</p>`).join('')}
-      <p><b>${ESTADO[x.estado]}</b>${x.respuesta ? `. ${E(x.respuesta)}` : ''}</p></div>`).join('') : '<p>Todavía no has propuesto nada. En la página de cada persona y de cada documento está «Corregir o añadir datos».</p>'}</div>`;
+      <p class="muted">${asunto(x)}. ${fecha(x.creado)}</p>${visibles(x.dato).filter(k => x.dato[k]).map(k => `<p><b>${DATO[k]}:</b> ${E(x.dato[k])}</p>`).join('')}
+      <p><b>${ESTADO[x.estado]}</b>${x.respuesta ? `. ${E(x.respuesta)}` : ''}</p></div>`).join('') : '<p>Todavía no has propuesto nada. En la ficha de cada persona de tu familia directa está «Modificar esta ficha». En todas las fichas y documentos, «Contar algo o aportar un documento».</p>'}</div>`;
     if (!previa) $('#sal').onclick = salir;
   }
 
@@ -164,11 +167,23 @@
       est.innerHTML = ok ? '<b>✓ Guardado</b>' : `<b>Sin guardar</b> ${igual ? 'Esta cuenta no está unida a nadie del árbol. Escribe su nombre y elige.' : !t ? `La casilla está vacía. ${boton} si quieres separar esta cuenta del árbol.` : g ? `Has cambiado a la persona. ${boton}.` : `Comprueba que es esta persona. ${boton}.`}`;
       if (u) u.hidden = igual;
     };
+    // Qué es quien propone de la persona de la ficha, para que Miguel lo vea al decidir.
+    const lazo = p => {
+      const a = gente.find(m => m.id === p.autor)?.persona; if (/^(doc |P\d)/.test(p.ref) || !I.has(p.ref)) return '';
+      if (!a) return 'Esa cuenta no está unida a nadie del árbol.';
+      if (a === p.ref) return 'Es su propia ficha.';
+      const lejos = (de, hasta) => { let v = [de]; for (let n = 1; n < 14; n++) { v = v.flatMap(k => [I.get(k)?.padre, I.get(k)?.madre]).filter(Boolean); if (v.includes(hasta)) return n; } return 0; };
+      const baja = lejos(a, p.ref), sube = lejos(p.ref, a);
+      if (baja) return `Es descendiente directo: ${['', 'hijo o hija', 'nieto o nieta', 'bisnieto o bisnieta', 'tataranieto o tataranieta'][baja] || `${baja} generaciones`}.`;
+      if (sube) return `Es su ${['', 'padre o madre', 'abuelo o abuela', 'bisabuelo o bisabuela'][sube] || 'antepasado'}.`;
+      if (arbol.some(h => [h.padre, h.madre].includes(a) && [h.padre, h.madre].includes(p.ref))) return 'Es su cónyuge.';
+      return 'No consta como familiar directo.';
+    };
     const comun = c => /^doc /.test(c.ref) || c.campo === 'ficha' || I.get(c.ref)?.vive === false;
     app.innerHTML = `<div class="panel">${barra()}<datalist id="arbol">${arbol.map(p => `<option value="${E(rotulo(p))}">`).join('')}</datalist><h1>Administrar</h1><p class="muted">Esta página solo la ves tú.</p>
       <h2>Quieren entrar (${piden.length})</h2>${piden.map(m => persona(m, '<button class="si" data-e="aprobado">Dejar entrar</button><button data-e="rechazado">No dejar entrar</button>')).join('') || '<p>Nadie está esperando.</p>'}
       <h2>Cambios propuestos (${pend.length})</h2>${pend.map(p => `<div class="caso" data-p="${p.id}"><h3>${E(p.sobre)}</h3>
-        <p class="muted">${CAMPO[p.campo]}. Lo propone ${E(quien(p.autor))}, ${fecha(p.creado)}</p>
+        <p class="muted">${asunto(p)}. Lo propone ${E(quien(p.autor))}, ${fecha(p.creado)}. ${E(lazo(p))}</p>
         ${visibles(p.dato).map(k => `<label>${DATO[k]}<${k === 'texto' || p.campo === 'nota' ? 'textarea rows="5"' : 'input'} data-k="${k}"${k === 'texto' || p.campo === 'nota' ? `>${E(p.dato[k])}</textarea>` : ` value="${E(p.dato[k])}">`}</label>`).join('')}
         ${p.campo === 'hijo' ? `<p>${!p.dato.vive ? 'Dice que ha fallecido.' : p.dato.tuyo ? 'Vive. Es descendiente de quien lo propone, que dice tener su permiso o, si es menor, el de sus padres.' : 'Es quien lo propone y da permiso para salir con su nombre.'}</p>` : ''}
         ${p.campo === 'ficha' ? `<p>${p.dato.ancla ? 'Al aprobar, aparecerá en su sitio del árbol. Quien viva y no haya dado permiso saldrá sin nombre.' : 'Todavía no se une a nadie del árbol: al aprobar, queda anotado, pero hay que buscarle el sitio.'}</p>` : ''}
@@ -183,7 +198,7 @@
       <form id="ver"><label for="cq">Persona del árbol</label><input id="cq" list="arbol" placeholder="Escribe su nombre y elige"><div class="botones"><button class="si">Ver como esta persona</button><button type="button" data-ir="nueva">Ver como alguien sin unir al árbol</button><button type="button" data-ir="puerta">Ver como quien no tiene cuenta</button></div><p class="aviso" role="status"></p></form>
       <h2>Miembros</h2>${gente.filter(m => m.estado === 'aprobado').map(m => persona(m, '<button data-u>Guardar quién es</button>' + (m.permiso ? '<button data-oculta>Dejar de mostrar su nombre</button>' : '') + (m.id === yo.id ? '' : `<button data-ir="${m.id}">Ver la web como ${E(m.nombre)}</button>` + '<button data-e="rechazado">Quitar el acceso</button>'))).join('')}
       ${gente.some(m => m.estado === 'rechazado') ? `<h2>Sin acceso</h2>${gente.filter(m => m.estado === 'rechazado').map(m => persona(m, '<button data-e="aprobado">Dejar entrar</button>')).join('')}` : ''}
-      <h2>Ya revisado</h2>${hechas.map(p => `<div class="caso" data-p="${p.id}"><h3>${E(p.sobre)}</h3><p class="muted">${CAMPO[p.campo]}. ${E(quien(p.autor))}. ${ESTADO[p.estado]}</p><p>${E(p.dato.v || p.dato.n || p.dato.texto)}</p><div class="botones">${p.estado === 'aprobada' ? '<button data-e="rechazada">Quitarlo de la web</button>' : ''}<button data-e="pendiente">Volver a revisarlo</button></div><p class="aviso" role="status"></p></div>`).join('') || '<p>Todavía nada.</p>'}
+      <h2>Ya revisado</h2>${hechas.map(p => `<div class="caso" data-p="${p.id}"><h3>${E(p.sobre)}</h3><p class="muted">${asunto(p)}. ${E(quien(p.autor))}. ${ESTADO[p.estado]}</p><p>${E(p.dato.v || p.dato.n || p.dato.texto)}</p><div class="botones">${p.estado === 'aprobada' ? '<button data-e="rechazada">Quitarlo de la web</button>' : ''}<button data-e="pendiente">Volver a revisarlo</button></div><p class="aviso" role="status"></p></div>`).join('') || '<p>Todavía nada.</p>'}
       <h2>Textos del sitio</h2><p>Aquí se carga el archivo con el árbol, la historia y los documentos cuando hay una versión nueva.</p>
       <label for="arch">Archivo contenido.json</label><input type="file" id="arch" accept=".json"><p class="aviso" id="carga" role="status"></p></div>`;
     $('#sal').onclick = salir;
@@ -321,10 +336,10 @@
       yo.admin ? Promise.all([
         pide(db.from('miembros').select('id').eq('estado', 'pendiente')), pide(db.from('propuestas').select('id').eq('estado', 'pendiente'))
       ]).then(a => a[0].length + a[1].length) : 0,
-      todos ? pide(db.from('personas').select('*')) : null,
+      yo.admin ? pide(db.from('personas').select('*')) : null,
       // Si la base de datos todavía no tiene esta función (texto 4), se sigue sin ella.
       pide(db.rpc('mi_descendencia')).catch(() => null),
-      yo.id ? pide(db.from('propuestas').select('*').eq('autor', yo.id).order('id')).then(l => l.filter(p => p.campo === 'hijo' || p.campo === 'conyuge' && p.dato.id)) : []
+      yo.id ? pide(db.from('propuestas').select('*').eq('autor', yo.id).order('id')).then(l => { propias = l; return l.filter(p => p.campo === 'hijo' || p.campo === 'conyuge' && p.dato.id); }) : []
     ]);
     if (previa) {
       const arbol = yo.persona ? await pide(db.from('personas').select('*')) : [];
@@ -332,8 +347,9 @@
     }
     const C = Object.fromEntries(filas.map(f => [f.clave, f.texto]));
     if (!C.sitio) { if (yo.admin) return revisar(); app.innerHTML = '<p class="espera">El sitio todavía se está preparando.</p>'; return; }
-    window.CAPA = capa(C, cambios, familia, permisos, todas, hijos, mias);
-    if (yo.admin) Object.assign(window.CAPA, { ve: todos ? 'todos' : 'familia', cambia: v => { localStorage.setItem('capablanca-todos', v === 'todos' ? '1' : '0'); location.reload(); } });
+    // Miguel tiene siempre la lista entera para las fichas; en el árbol, los vivos sin permiso solo salen si él lo pide.
+    window.CAPA = capa(C, cambios, familia, permisos, todos ? todas : null, hijos, mias);
+    if (yo.admin) Object.assign(window.CAPA, { lista: todas, ve: todos ? 'todos' : 'familia', cambia: v => { localStorage.setItem('capablanca-todos', v === 'todos' ? '1' : '0'); location.reload(); } });
     const nav = previa ? `<a href="?v=mias&como=${E(como)}">Mis propuestas</a></nav>` : (yo.admin ? `<a href="?v=revisar">Administrar${pend ? ` (${pend})` : ''}</a><a href="?v=uso">Uso de la web</a>` : '') + '<a href="?v=mias">Mis propuestas</a><a href="?v=salir">Salir</a></nav>';
     const html = C.sitio.replace('<script src="datos/mapa.js"></script>', () => `<script>${C['mapa.js']}</script>`).replace('</nav>', () => nav).replace('</body>', () => (previa ? '<div style="height:70px"></div>' : '') + franja() + '</body>');
     document.open(); document.write(html); document.close();
@@ -355,6 +371,25 @@
     const llano = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
     const ano = t => (/\d{4}/.exec(t || '') || [''])[0];
     let mio, I, raiz;
+    // Familia directa: antepasados, descendientes y cónyuge de quien entra. Solo ellos modifican una ficha; Miguel, todas.
+    let directos;
+    const directo = id => {
+      if (yo.admin && !previa) return true;
+      if (!yo.persona) return false;
+      if (!directos) {
+        const F = JSON.parse(C['familias.json']).f; directos = new Set([yo.persona]);
+        const anda = (de, sigue) => { const v = [de]; while (v.length) for (const x of sigue(v.pop())) if (x && !directos.has(x)) { directos.add(x); v.push(x); } };
+        anda(yo.persona, k => F.filter(f => f[2].includes(k)).flatMap(f => f.slice(0, 2)));
+        anda(yo.persona, k => F.filter(f => f[0] === k || f[1] === k).flatMap(f => f[2]));
+        for (const f of F) if (f[0] === yo.persona || f[1] === yo.persona) directos.add(f[0]).add(f[1]);
+        (hijos || []).forEach(h => directos.add(h.id));
+      }
+      // Los añadidos en la web cuelgan de su padre o su madre: valen si se llega a uno mismo o a un descendiente.
+      for (let k = id; k; k = /^P\d/.test(k) ? [...(I?.values() || [])].find(r => r.c?.some(h => h.i === k))?.i : null) if (directos.has(k) && (k === id || k === yo.persona || !familia.some(f => f.id === k))) return true;
+      return false;
+    };
+    const cambio = (id, k) => { const c = cambios.filter(c => c.ref === id && (TEMA[k] ? c.dato.t === k : c.campo === k)).pop(); return c && { ...c.dato, autor: c.autor, propio: c.propio }; };
+    const ANIO = t => /^\d{1,2} de [a-z]+ de \d{4}$/i.test(t || '') ? ano(t) : t;
     const cuelga = (r, h, vive) => { (r.c ||= []).push(h); if (vive && r.v) r.v--; I.set(h.i, h); return h; };
     // Un hijo propuesto o aprobado. Si ya está en el árbol, es el mismo y no se repite.
     const pon = ({ id, ref, dato }, pend) => {
@@ -368,6 +403,7 @@
       return true;
     };
     return {
+      directo, cambio, hijos, fechas: () => cambios.filter(c => c.campo === 'nace' || c.campo === 'muere').map(c => [c.ref, c.campo === 'nace' ? c.dato.v : '', c.campo === 'muere' ? c.dato.v : '']),
       familia, todas, nombre: yo.nombre, previa, casados: [],
       lee: async f => JSON.parse(C[f]),
       // Lo aprobado se aplica sobre el árbol cada vez que se abre: retirarlo lo deshace.
@@ -441,9 +477,10 @@
           if (campo === 'hijo') { const h = I.get('P' + id); if (h?.i === 'P' + id) apunta(h, c); }
           else if (campo !== 'nota' && campo !== 'ficha' && !(campo === 'conyuge' && dato.id)) apunta(r, c, { nombre: r.n, nace: r.b, muere: r.d, oficio: r.o }[campo]);
           if (campo === 'nombre') r.n = dato.v;
-          if (campo === 'nace') r.b = dato.v;
-          if (campo === 'muere') r.d = dato.v;
-          if (campo === 'oficio') r.o = dato.v;
+          // Las fechas de quien vive solo se enseñan a su familia directa.
+          if (campo === 'nace' && (!(r.l || r.solo || r.yo || r.adm) || directo(ref))) r.b = ANIO(dato.v);
+          if (campo === 'muere') r.d = ANIO(dato.v);
+          if (campo === 'oficio') r.o = r.of = dato.v;
           // Un cónyuge que ya está en el árbol y vive: su marido o su mujer ha dado el permiso en su nombre.
           if (campo === 'conyuge') { if (dato.id) this.casados.push(dato); else (r.u ||= []).push(dato.v); }
           if (campo === 'ficha') {
@@ -536,13 +573,50 @@
           };
         };
       },
-      formulario: () => `<div id="notas"></div><details class="grupo prop" id="prop"><summary>Corregir o añadir datos</summary><p>Cualquiera de la familia puede proponer un cambio. Miguel lo revisa antes de que aparezca en el sitio.</p><p>${LIMITE}</p><form id="p-f"></form></details>`,
+      // «Modificar esta ficha»: sale con lo que hay y manda solo lo que se cambie, un cambio por dato.
+      modifica(caja, id, nombre, d) {
+        const pend = propias.filter(p => p.ref === id && p.estado === 'pendiente');
+        const espera = pend.length ? `<p><b class="sello falta">Pendiente de que Miguel lo apruebe</b><br>${pend.map(p => `${E(asunto(p))}: ${E([p.dato.v || p.dato.n, p.dato.l].filter(Boolean).join('. ')).slice(0, 300)}`).join('<br>')}</p>` : '';
+        if (!directo(id)) { caja.innerHTML = `${espera}<p class="muted">Esta ficha la modifican sus familiares directos: antepasados, descendientes y cónyuge. Si sabes algo de esta persona, cuéntalo más abajo.</p>`; return; }
+        const campos = [['nombre', 'Nombre y apellidos', d.nombre], ['nace', 'Fecha de nacimiento', d.nace, 'Lugar de nacimiento', d.naceL], ...(d.vive ? [] : [['muere', 'Fecha de la muerte', d.muere, 'Lugar de la muerte', d.muereL]]),
+          ['boda', 'Su boda: fecha, lugar y con quién', d.boda || d.bodas.map(m => m.slice(1).filter(Boolean).join('. ')).join('; ')], ['oficio', 'A qué se dedicó', d.oficio || d.oficios.map(o => o.filter(Boolean).join(', ')).join('; ')],
+          ['estudios', 'Sus estudios', d.estudios || d.estu.map(o => o.filter(Boolean).join(', ')).join('; ')], ['vida', 'Su vida: lo que quieras contar', d.vida]];
+        const largo = { boda: 2, oficio: 2, estudios: 2, vida: 6 }, uno = (k, t, v, m) => `<label for="m-${k}">${t}</label>${largo[k] ? `<textarea id="m-${k}" rows="${largo[k]}" maxlength="8000">${E(v)}</textarea>` : `<input id="m-${k}" maxlength="${m}" value="${E(v)}">`}`;
+        caja.innerHTML = `${espera}<details class="grupo prop"><summary>Modificar ${id === yo.persona ? 'tu' : 'esta'} ficha</summary><p>${yo.admin ? 'Lo que cambies aquí se guarda al momento.' : 'Cambia solo lo que haga falta. Miguel lo revisa antes de que se vea.'}${d.vive ? ' Las fechas y la boda de quien vive solo las ve su familia directa.' : ''}</p>
+          <form>${campos.map(([k, t, v, tl, l]) => uno(k, t, v, 300) + (tl ? uno(k + '-l', tl, l, 300) : '')).join('')}
+          <label for="m-fue">Cómo lo sabes</label><input id="m-fue" maxlength="2000" placeholder="Una partida, una carta, lo contaba mi abuela">
+          <p style="margin-top:16px"><button class="bt">${yo.admin ? 'Guardar' : 'Enviar a Miguel'}</button></p><p id="m-est" role="status"></p></form></details>`;
+        const f = caja.querySelector('form'), val = k => f.querySelector('#m-' + k).value.trim(), est = f.querySelector('#m-est');
+        f.onsubmit = async e => {
+          e.preventDefault();
+          const nuevos = [];
+          for (const [k, , v, tl, l] of campos) {
+            const a = val(k), b = tl ? val(k + '-l') : '';
+            if (a === (v || '').trim() && b === (l || '').trim()) continue;
+            if (!a && !(tl && b)) { est.textContent = 'Una casilla no se puede dejar vacía. Si un dato sobra, pídele a Miguel que lo quite.'; f.querySelector('#m-' + k).focus(); return; }
+            nuevos.push({ ref: id, sobre: nombre.slice(0, 300), campo: TEMA[k] ? 'nota' : k, dato: { v: a || v || '', ...(tl ? { l: b } : {}), ...(TEMA[k] ? { t: k } : {}) }, fuente: val('fue'), archivos: [] });
+          }
+          if (!nuevos.length) { est.textContent = 'No has cambiado nada.'; return; }
+          if (previa) { est.textContent = 'Vista previa: aquí se guardaría el cambio. No se ha guardado nada.'; return; }
+          const b = f.querySelector('button'); b.disabled = true; est.textContent = 'Guardando…';
+          try {
+            const filas = await pide(db.from('propuestas').insert(nuevos).select('*'));
+            if (yo.admin) await pide(db.from('propuestas').update({ estado: 'aprobada', revisado: new Date().toISOString() }).in('id', filas.map(p => p.id)).select('id'));
+            if (yo.admin) return location.reload();
+            propias.push(...filas); this.modifica(caja, id, nombre, d);
+            caja.insertAdjacentHTML('afterbegin', '<p role="status"><b class="sello bien">✓ Enviado a Miguel</b></p>');
+          } catch (x) { console.error(x); est.textContent = 'No se ha podido guardar. Lo que has escrito sigue aquí: vuelve a intentarlo.'; b.disabled = false; }
+        };
+      },
+      formulario: () => `<div id="notas"></div><details class="grupo prop" id="prop"><summary>Contar algo o aportar un documento</summary><p>Cualquiera de la familia puede hacerlo. Miguel lo revisa antes de que aparezca en el sitio.</p><p id="p-lim">${LIMITE}</p><form id="p-f"></form></details>`,
       propone(de, id) {
         const doc = id.startsWith('doc '), q = s => document.querySelector(s);
-        const notas = cambios.filter(c => c.ref === id && c.campo === 'nota');
+        const notas = cambios.filter(c => c.ref === id && c.campo === 'nota' && !c.dato.t);
         q('#notas').innerHTML = notas.length ? `<h2>Lo que cuenta la familia</h2>${notas.map(n => `<blockquote><p>${E(n.dato.v)}</p><p class="muted">${E(n.autor)}</p></blockquote>`).join('')}` : '';
-        const f = q('#p-f'), op = doc ? ['nota'] : ['nace', 'muere', 'nombre', 'oficio', 'conyuge', 'hijo', 'nota'];
-        f.innerHTML = `${doc ? '<input type="hidden" id="p-que" value="nota">' : `<label for="p-que">Qué quieres hacer</label><select id="p-que">${op.map(k => `<option value="${k}">${CAMPO[k]}</option>`).join('')}</select>`}<div id="p-c"></div>
+        const f = q('#p-f'), suyo = !doc && I.has(id) && directo(id), op = suyo ? ['nota', 'conyuge', 'hijo'] : ['nota'];
+        if (suyo) q('#prop summary').textContent = 'Añadir familiares, recuerdos o documentos';
+        q('#p-lim').hidden = !suyo;
+        f.innerHTML = `${!suyo ? '<input type="hidden" id="p-que" value="nota">' : `<label for="p-que">Qué quieres hacer</label><select id="p-que">${op.map(k => `<option value="${k}">${CAMPO[k]}</option>`).join('')}</select>`}<div id="p-c"></div>
           <label for="p-fue">Cómo lo sabes</label><input id="p-fue" maxlength="2000" placeholder="Una partida, una carta, lo contaba mi abuela">${yo.admin ? '' : '<p class="muted">Si Miguel lo aprueba, la familia verá que lo has aportado tú.</p>'}
           <label for="p-arc">Fotos o documentos, si tienes</label><input id="p-arc" type="file" multiple accept="image/jpeg,image/png,image/heic,image/webp,application/pdf">
           <p style="margin-top:16px"><button class="bt">Enviar para revisar</button></p><p class="muted" id="p-est" role="status"></p>`;
@@ -553,7 +627,7 @@
             <label for="p-viv">¿Vive?</label><select id="p-viv" required><option value="">Elige</option><option value="no">Ha fallecido</option><option value="yo">Soy yo, y doy permiso para salir con mi nombre</option></select>
             <p class="muted">Si vive y no eres tú, pídele que entre y se añada: a quien vive no se le nombra sin su permiso.</p>` : '');
         };
-        campos(); if (!doc) q('#p-que').onchange = campos;
+        campos(); if (suyo) q('#p-que').onchange = campos;
         f.onsubmit = async e => {
           e.preventDefault();
           const campo = q('#p-que').value, v = q('#p-v').value.trim(), est = q('#p-est'), b = q('#p-f button');
