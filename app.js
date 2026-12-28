@@ -256,13 +256,15 @@
 
   /* ---- El sitio privado: se descarga después de entrar y sustituye a esta página ---- */
   async function sitio() {
+    // El árbol se abre como lo ve la familia, también para Miguel. Si él quiere, lo cambia a «ver a todos» y se recuerda en su aparato.
+    const todos = yo.admin && localStorage.getItem('capablanca-todos') === '1';
     let [filas, cambios, familia, permisos, pend, todas, hijos, mias] = await Promise.all([
       pide(db.from('contenido').select('clave,texto')), pide(db.rpc('cambios')),
       pide(db.rpc('mi_familia')), pide(db.rpc('con_permiso')),
       yo.admin ? Promise.all([
         pide(db.from('miembros').select('id').eq('estado', 'pendiente')), pide(db.from('propuestas').select('id').eq('estado', 'pendiente'))
       ]).then(a => a[0].length + a[1].length) : 0,
-      yo.admin ? pide(db.from('personas').select('*')) : null,   // solo Miguel ve a todos con su nombre
+      todos ? pide(db.from('personas').select('*')) : null,
       // Si la base de datos todavía no tiene esta función (texto 4), se sigue sin ella.
       pide(db.rpc('mi_descendencia')).catch(() => null),
       yo.id ? pide(db.from('propuestas').select('*').eq('autor', yo.id).eq('campo', 'hijo').order('id')) : []
@@ -274,6 +276,7 @@
     const C = Object.fromEntries(filas.map(f => [f.clave, f.texto]));
     if (!C.sitio) { if (yo.admin) return revisar(); app.innerHTML = '<p class="espera">El sitio todavía se está preparando.</p>'; return; }
     window.CAPA = capa(C, cambios, familia, permisos, todas, hijos, mias);
+    if (yo.admin) Object.assign(window.CAPA, { ve: todos ? 'todos' : 'familia', cambia: v => { localStorage.setItem('capablanca-todos', v === 'todos' ? '1' : '0'); location.reload(); } });
     const nav = previa ? `<a href="?v=mias&como=${E(como)}">Mis propuestas</a></nav>` : (yo.admin ? `<a href="?v=revisar">Administrar${pend ? ` (${pend})` : ''}</a>` : '') + '<a href="?v=mias">Mis propuestas</a><a href="?v=salir">Salir</a></nav>';
     const html = C.sitio.replace('<script src="datos/mapa.js"></script>', () => `<script>${C['mapa.js']}</script>`).replace('</nav>', () => nav).replace('</body>', () => (previa ? '<div style="height:70px"></div>' : '') + franja() + '</body>');
     document.open(); document.write(html); document.close();
