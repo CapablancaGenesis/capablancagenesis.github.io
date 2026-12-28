@@ -151,8 +151,10 @@
     const quien = id => gente.find(m => m.id === id)?.nombre || 'Alguien que ya no está';
     const piden = gente.filter(m => m.estado === 'pendiente'), pend = todas.filter(p => p.estado === 'pendiente').reverse();
     const hechas = todas.filter(p => p.estado !== 'pendiente');
+    // El permiso lo da cada uno desde su cuenta: aquí solo se ve si consta.
+    const PERM = ['<b>Sin permiso</b> La familia no ve su nombre. Solo lo puede dar esa persona, al entrar con su cuenta.', '<b>✓ Ha dado permiso</b> La familia ve su nombre en el árbol.'];
     const persona = (m, b) => `<div class="caso" data-m="${m.id}"><h3>${E(m.nombre)}</h3><p>${m.parentesco ? `Sus padres: ${E(m.parentesco)}` : ''}</p><p class="muted">${E(m.correo)}. Pidió entrar el ${hora(m.creado)}.${m.estado === 'aprobado' && m.id !== yo.id && 'aprobado' in m ? m.aprobado ? ` Aprobado el ${hora(m.aprobado)}.` : ' La hora en que se aprobó no quedó guardada.' : ''}</p>
-      ${m.estado === 'rechazado' || !arbol.length ? '' : `<label>Quién es en el árbol<input data-q data-g="${E(m.persona ? rotulo(I.get(m.persona) || { nombre: '' }) : '')}" list="arbol" placeholder="Escribe su nombre y elige" value="${E(m.persona || parecido(m) ? rotulo(I.get(m.persona || parecido(m)) || { nombre: '' }) : '')}"></label><p class="est" role="status"></p>`}<div class="botones">${b}</div><p class="aviso" role="status"></p></div>`;
+      ${m.estado === 'rechazado' || !arbol.length ? '' : `<label>Quién es en el árbol<input data-q data-g="${E(m.persona ? rotulo(I.get(m.persona) || { nombre: '' }) : '')}" list="arbol" placeholder="Escribe su nombre y elige" value="${E(m.persona || parecido(m) ? rotulo(I.get(m.persona || parecido(m)) || { nombre: '' }) : '')}"></label><p class="est" role="status"></p>${m.estado === 'aprobado' ? `<p class="est ${m.permiso ? 'bien' : 'falta'}" data-perm>${PERM[+!!m.permiso]}</p>` : ''}`}<div class="botones">${b}</div><p class="aviso" role="status"></p></div>`;
     // Si lo que pone la casilla es lo guardado, y qué hay que pulsar si no lo es.
     const marca = caso => {
       const q = $('[data-q]', caso); if (!q) return;
@@ -215,7 +217,7 @@
         const t = q.value.trim(), quien = porRotulo.get(t) || null;
         if (t && !quien) { aviso.className = 'aviso mal'; aviso.textContent = 'Elige a la persona en la lista que sale al escribir, o deja la casilla vacía.'; return; }
         if (!await haz(b, aviso, async () => { await pide(db.rpc('enlazar', { miembro: caso.dataset.m, quien })); return ''; })) return;
-        if (q.dataset.g !== t) $('[data-oculta]', caso)?.remove();
+        if (q.dataset.g !== t) { $('[data-oculta]', caso)?.remove(); const p = $('[data-perm]', caso); if (p) { p.className = 'est falta'; p.innerHTML = PERM[0]; } }
         q.dataset.g = t; marca(caso);
         if (!estado) return;
       }
@@ -303,7 +305,7 @@
       return true;
     };
     return {
-      familia, todas, nombre: yo.nombre,
+      familia, todas, nombre: yo.nombre, previa,
       lee: async f => JSON.parse(C[f]),
       // Lo aprobado se aplica sobre el árbol cada vez que se abre: retirarlo lo deshace.
       aplica(arbol) {
